@@ -23,7 +23,7 @@ test('telegram: draf -> konfirmasi -> dibaca ulang utuh', () => {
   const d = tg.bacaDraf(draf);
   assert.deepEqual(d, { facebook: 'Halo FB\n\n#A', threads: 'Halo TH' });
   const k = tg.bacaKonfirmasi(tg.pesanKonfirmasi({ tanggal: '2026-12-01', jam: '19:00', platforms: ['threads'] }, d));
-  assert.deepEqual(k, { tanggal: '2026-12-01', jam: '19:00', platforms: ['threads'], draf: { facebook: '', threads: 'Halo TH' }, drafId: 0 });
+  assert.deepEqual(k, { tanggal: '2026-12-01', jam: '19:00', platforms: ['threads'], draf: { facebook: '', threads: 'Halo TH' }, drafId: 0, akun: null });
   assert.equal(tg.bacaKonfirmasi('teks biasa'), null);
   assert.deepEqual(tg.bacaDraf('teks sendiri'), { facebook: 'teks sendiri', threads: 'teks sendiri' });
 });
@@ -67,4 +67,19 @@ test('telegram: antrean hanya jadwal mendatang, urut, dan tandai dobel', () => {
   assert.ok(r.teks.indexOf('00.00') < r.teks.indexOf('00.15'));
   assert.ok(!r.teks.includes('Lama'));
   assert.match(tg.ringkasAntrean([], NOW).teks, /kosong/);
+});
+
+test('telegram: pilihan akun tersimpan di tombol dan akun ikut di konfirmasi', () => {
+  const kb = tg.keyboardAkun([
+    { id: 'aaa111', platform: 'facebook', nama: 'Gibran For 2029', on: true },
+    { id: 'bbb222', platform: 'facebook', nama: 'Relawan Solo', on: false }
+  ]);
+  assert.equal(kb.inline_keyboard.at(-1)[0].callback_data, 'lanjut');
+  assert.deepEqual(tg.bacaKeyboardAkun(kb).map(a => [a.id, a.on, a.platform, a.nama]),
+    [['aaa111', true, 'facebook', 'Gibran For 2029'], ['bbb222', false, 'facebook', 'Relawan Solo']]);
+  const t = tg.pesanKonfirmasi({ tanggal: '2026-12-01', jam: '19:00', platforms: ['facebook'] }, { facebook: 'Versi Solo', threads: '' }, 9, { id: 'bbb222', nama: 'Relawan Solo' });
+  const k = tg.bacaKonfirmasi(t);
+  assert.deepEqual(k.akun, { id: 'bbb222', nama: 'Relawan Solo', platform: 'facebook' });
+  assert.equal(k.draf.facebook, 'Versi Solo');
+  assert.equal(k.drafId, 9);
 });
