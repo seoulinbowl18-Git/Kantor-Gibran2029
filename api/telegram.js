@@ -1,0 +1,122 @@
+'use strict';
+// Webhook bot Telegram untuk Koordinator: /draf, /tulis, /jadwal (balas draf), lalu tombol konfirmasi cek fakta.
+const { safeEqual, configProblem } = require('./_lib');
+const { env, fetchJson, gemini, zernio, idLaporan, akunZernio } = require('../lib/util');
+const { buatPermintaan, teksGemini, rapikanLaporan } = require('../lib/marketing');
+const { siapkanPost, hasilZernio, ringkasJadwal } = require('../lib/jadwal');
+const tg = require('../lib/telegram');
+
+const api = (method, body) => fetchJson(`https://api.telegram.org/bot${env('TELEGRAM_BOT_TOKEN')}/${method}`, {
+  method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+}, 15000);
+const kirim = (chat_id, text, extra = {}) => api('sendMessage', { chat_id, text: String(text).slice(0, 4096), ...extra });
+
+async function perintahDraf(chatId, args) {
+  if (!env('GEMINI_API_KEY')) return kirim(chatId, 'GEMINI_API_KEY belum diisi di Vercel.');
+  await kirim(chatId, '⏳ Tim Relawan Digital sedang menyusun draf (maks. ±45 detik)...');
+  const id = idLaporan();
+  const r = await gemini(env('GEMINI_MODEL'), buatPermintaan(args));
+  const { balasan } = rapikanLaporan({ raw: r.ok ? teksGemini(r.data) : '', galat: r.ok ? '' : r.pesan, perintah: args || undefined, id });
+  if (!r.ok) console.error(`[telegram #${id}] Gemini ${r.pesan}`);
+  if (balasan.status === 'gagal' || !balasan.sosmed.posts.length) return kirim(chatId, `❌ Draf gagal dibuat (#${id}). ${balasan.masalah}`);
+
+  const a = balasan.analyst;
+  const ringkas = [`Laporan #${id}`, a.ringkasan];
+  if (a.perlu_dicek.length) ringkas.push('', '⚠️ WAJIB DICEK SEBELUM POSTING:', ...a.perlu_dicek.map(t => '• ' + t));
+  ringkas.push('', 'Balas (reply) salah satu draf di bawah dengan /jadwal <tanggal> <jam> untuk menjadwalkan.');
+  await kirim(chatId, ringkas.filter(x => x !== undefined).join('\n'));
+  for (const [i, post] of balasan.sosmed.posts.entries()) {
+    await kirim(chatId, tg.pesanDraf(post, id, tg.tanggalWib(i + 1)));
+  }
+}
+
+async function perintahJadwal(chatId, args, reply) {
+  if (!reply || !reply.text) return kirim(chatId, 'Balas (reply) pesan draf dengan /jadwal <tanggal> <jam>. Contoh: /jadwal besok 19:00');
+  const j = tg.bacaJadwal(args);
+  if (j.galat) return kirim(chatId, `${j.galat}\nContoh: /jadwal 2026-12-02 19:00, /jadwal besok 19:00 fb`);
+  const draf = tg.bacaDraf(reply.text);
+  const kosong = j.platforms.filter(p => !draf[p]);
+  if (kosong.length) return kirim(chatId, `Caption ${kosong.join(' dan ')} kosong di pesan yang dibalas.`);
+  if (j.platforms.includes('threads') && draf.threads.length > 500) return kirim(chatId, 'Teks Threads melebihi 500 karakter. Pendekkan lalu kirim ulang dengan /tulis, atau jadwalkan "fb" saja.');
+  const teks = tg.pesanKonfirmasi(j, draf);
+  if (teks.length > 4096) return kirim(chatId, 'Draf terlalu panjang untuk satu pesan Telegram. Pendekkan caption.');
+  return kirim(chatId, teks, {
+    reply_markup: { inline_keyboard: [[
+      { text: '✅ Sudah cek fakta — Jadwalkan', callback_data: 'ok' },
+      { text: '✖ Batal', callback_data: 'batal' }
+    ]] }
+  });
+}
+
+async function tombol(q) {
+  const chatId = q.message.chat.id;
+  const msgId = q.message.message_id;
+  const ubah = text => api('editMessageText', { chat_id: chatId, message_id: msgId, text: String(text).slice(0, 4096) });
+  if (q.data === 'batal') { await api('answerCallbackQuery', { callback_query_id: q.id, text: 'Dibatalkan' }); return ubah('✖ Jadwal dibatalkan.'); }
+  if (q.data !== 'ok') return api('answerCallbackQuery', { callback_query_id: q.id });
+
+  const k = tg.bacaKonfirmasi(q.message.text);
+  if (!k || !k.platforms.length) { await api('answerCallbackQuery', { callback_query_id: q.id, text: 'Pesan konfirmasi tidak terbaca.' }); return; }
+  if (!env('ZERNIO_API_KEY')) { await api('answerCallbackQuery', { callback_query_id: q.id, text: 'ZERNIO_API_KEY belum diisi.' }); return; }
+  await api('answerCallbackQuery', { callback_query_id: q.id, text: 'Menjadwalkan...' });
+  // Hapus tombol dulu supaya tidak ditekan dua kali. Kunci idempotensi juga mencegah duplikat di Zernio.
+  await api('editMessageReplyMarkup', { chat_id: chatId, message_id: msgId, reply_markup: { inline_keyboard: [] } });
+
+  const id = idLaporan();
+  const post = {
+    hari: 1, tanggal: k.tanggal, jam: k.jam, platforms: k.platforms,
+    captionFacebook: k.draf.facebook.slice(0, 5000), captionThreads: k.draf.threads.slice(0, 500), utas: [], mediaUrl: ''
+  };
+  const { akun, pesan } = await akunZernio(k.platforms);
+  if (pesan) console.error(`[telegram #${id}] ${pesan}`);
+  const { siap, ditolak } = siapkanPost([post], akun);
+  const hasil = [];
+  for (const item of siap) {
+    const r = await zernio('/v1/posts', { body: item.body, headers: { 'Idempotency-Key': item.idempotencyKey } });
+    if (!r.ok && r.status !== 409) console.error(`[telegram #${id}] ${item.platform}: ${r.pesan}`);
+    hasil.push(hasilZernio(item, r));
+  }
+  const { waText } = ringkasJadwal({ hasil, ditolak, id });
+  const dari = q.from && (q.from.username ? '@' + q.from.username : q.from.first_name);
+  return kirim(chatId, waText.replace(/\*/g, '') + (dari ? `\nDikonfirmasi oleh: ${dari}` : ''), { reply_to_message_id: msgId });
+}
+
+module.exports = async (req, res) => {
+  const selesai = () => res.status(200).json({ ok: true });
+  if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json({ error: 'Metode tidak diizinkan.' }); }
+  const config = configProblem(['TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET']);
+  if (config) return res.status(500).json({ error: config });
+  // Telegram mengirim secret_token (dari setWebhook) di header ini. Tanpa itu, tolak.
+  if (!safeEqual(req.headers['x-telegram-bot-api-secret-token'] || '', env('TELEGRAM_WEBHOOK_SECRET'))) return res.status(401).json({ error: 'Tidak diizinkan.' });
+
+  const update = req.body || {};
+  const q = update.callback_query;
+  const msg = update.message;
+  const chatId = q ? q.message && q.message.chat.id : msg && msg.chat.id;
+  if (!chatId) return selesai();
+
+  try {
+    if (!tg.chatDiizinkan(chatId, env('TELEGRAM_ALLOWED_CHAT_IDS'))) {
+      // Hanya beri tahu ID chat supaya Koordinator bisa mendaftarkannya. Tidak ada aksi lain.
+      if (msg && tg.bacaPerintah(msg.text)) await kirim(chatId, `Chat ini belum diizinkan.\nID chat: ${chatId}\nMinta Koordinator menambahkannya ke TELEGRAM_ALLOWED_CHAT_IDS di Vercel, lalu Redeploy.`);
+      if (q) await api('answerCallbackQuery', { callback_query_id: q.id, text: 'Chat ini belum diizinkan.' });
+      return selesai();
+    }
+    if (q) { await tombol(q); return selesai(); }
+
+    const p = tg.bacaPerintah(msg && msg.text);
+    if (!p) return selesai();
+    if (p.cmd === 'start' || p.cmd === 'bantuan' || p.cmd === 'help') await kirim(chatId, tg.BANTUAN + `\n\nID chat ini: ${chatId}`);
+    else if (p.cmd === 'draf') await perintahDraf(chatId, p.args.slice(0, 1500));
+    else if (p.cmd === 'tulis') {
+      if (!p.args) await kirim(chatId, 'Tulis teksnya setelah /tulis. Contoh: /tulis Selamat pagi teman-teman...');
+      else await kirim(chatId, 'DRAF MANUAL · balas pesan ini dengan /jadwal <tanggal> <jam>\n\n' + tg.PENANDA.facebook + '\n' + tg.bacaDraf(p.args).facebook + '\n\n' + tg.PENANDA.threads + '\n' + tg.bacaDraf(p.args).threads);
+    } else if (p.cmd === 'jadwal') await perintahJadwal(chatId, p.args, msg.reply_to_message);
+    else await kirim(chatId, 'Perintah tidak dikenal. Ketik /bantuan.');
+  } catch (err) {
+    console.error('[telegram]', err);
+    await kirim(chatId, '❌ Terjadi kesalahan di server. Coba lagi.').catch(() => {});
+  }
+  // Selalu 200 supaya Telegram tidak mengirim ulang update yang sama.
+  return selesai();
+};
