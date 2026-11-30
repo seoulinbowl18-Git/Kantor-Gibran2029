@@ -1,0 +1,11 @@
+{
+  "name": "kantor-gibran2029",
+  "private": true,
+  "description": "Kantor Relawan Digital Gibran For 2029: dashboard + fungsi Vercel untuk tim konten relawan dan penjadwalan Zernio.",
+  "scripts": {
+    "test": "node --test"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

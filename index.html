@@ -1,0 +1,1011 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kantor Relawan Digital</title>
+<meta name="description" content="Kantor Relawan Digital halaman pendukung Gibran For 2029: tim konten AI, cek fakta, dan penjadwalan Facebook serta Threads.">
+<style>
+  :root {
+    color-scheme: light;
+    --paper: #f5f0e7;
+    --card: #fffdf9;
+    --ink: #2b2521;
+    --muted: #6d625a;
+    --line: #e2d8c9;
+    --clay: #a84a26;
+    --clay-dark: #8a3a1b;
+    --sage: #4f6f53;
+    --sage-soft: #e4ece1;
+    --gold: #8a6210;
+    --gold-soft: #f6ebcf;
+    --red: #a92f2a;
+    --red-soft: #f8e3df;
+    --serif: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+    --sans: "Segoe UI", system-ui, -apple-system, Roboto, "Helvetica Neue", Arial, sans-serif;
+    --mono: Consolas, "SF Mono", Menlo, monospace;
+    --radius: 12px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body { margin: 0; background: var(--paper); color: var(--ink); font: 15px/1.5 var(--sans); }
+  h1, h2, h3, p { margin: 0; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--clay); outline-offset: 2px; }
+  [hidden] { display: none !important; }
+
+  .topbar {
+    display: flex; align-items: center; justify-content: space-between; gap: 16px;
+    padding: 14px clamp(16px, 3vw, 32px); border-bottom: 1px solid var(--line);
+  }
+  .brand { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; }
+  .brand h1 { font: 600 24px/1.1 var(--serif); letter-spacing: -.01em; }
+  .topbar .row { flex: none; flex-wrap: nowrap; }
+  .topbar .btn { white-space: nowrap; }
+  .brand p { color: var(--muted); font: italic 14px var(--serif); }
+
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+    min-height: 38px; padding: 7px 14px; border-radius: 8px;
+    border: 1px solid var(--line); background: var(--card); font-weight: 600; font-size: 14px;
+  }
+  .btn:hover { border-color: #c9b9a3; background: #fff; }
+  .btn.primary { background: var(--clay); border-color: var(--clay); color: #fff; }
+  .btn.primary:hover { background: var(--clay-dark); border-color: var(--clay-dark); }
+  .btn[disabled] { opacity: .6; cursor: not-allowed; }
+  .btn.small { min-height: 32px; padding: 4px 10px; font-size: 13px; }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: #b6a993; flex: none; }
+  .dot.on { background: var(--sage); }
+
+  .layout {
+    display: grid; grid-template-columns: minmax(0, 1fr); gap: 20px; align-items: start;
+    max-width: 1040px; margin: 0 auto; padding: 20px clamp(16px, 3vw, 32px) 40px;
+  }
+  .col { min-width: 0; }
+  .col { display: grid; gap: 20px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); }
+  .card-head { padding: 16px 18px 0; }
+  .card-head h2 { font: 600 19px/1.25 var(--serif); }
+  .card-head p { color: var(--muted); font-size: 13.5px; }
+
+  /* Denah kantor 3D: gambar + lapisan interaktif. Ukuran memakai cqw agar ikut skala gambar. */
+  .scene { padding: 6px; overflow: hidden; }
+  .office { position: relative; aspect-ratio: 704 / 494; container-type: inline-size; }
+  .office img { position: absolute; inset: 0; width: 100%; height: 100%; display: block; border-radius: 8px; user-select: none; -webkit-user-drag: none; }
+  .office svg.areas { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .room-shape { fill: transparent; cursor: pointer; transition: fill .15s; }
+  .room-shape.hot, .room-shape.selected { fill: rgba(255, 253, 249, .22); }
+  .glow {
+    position: absolute; width: 7cqw; height: 7cqw; border-radius: 50%; transform: translate(-50%, -50%);
+    pointer-events: none; opacity: 0; transition: opacity .3s;
+    background: radial-gradient(circle, rgba(120, 220, 200, .85) 0%, rgba(120, 220, 200, .35) 35%, transparent 70%);
+  }
+  .glow.working { opacity: 1; animation: glow 1.1s ease-in-out infinite alternate; }
+  .glow.error { opacity: .9; background: radial-gradient(circle, rgba(225, 90, 80, .85) 0%, rgba(225, 90, 80, .3) 35%, transparent 70%); }
+  @keyframes glow { from { opacity: .45; transform: translate(-50%, -50%) scale(.85); } to { opacity: 1; transform: translate(-50%, -50%) scale(1.1); } }
+  .room-tag {
+    position: absolute; width: 21.4cqw; height: 5.7cqw; display: flex; align-items: center; gap: 1.1cqw;
+    padding: 0 1.4cqw; border-radius: 1.2cqw; text-align: left; line-height: 1.2;
+    background: #fffdf9; border: 1px solid #cdbfa9; box-shadow: 0 1px 3px rgba(43, 37, 33, .08);
+  }
+  .room-tag:hover, .room-tag.selected { border-color: var(--clay); box-shadow: 0 0 0 1px var(--clay); }
+  .room-tag .t-dot { width: 1.15cqw; height: 1.15cqw; border-radius: 50%; background: #b6a993; flex: none; }
+  .room-tag .t-name { display: block; font: 700 1.65cqw var(--sans); color: var(--ink); }
+  .room-tag .t-status { display: block; font: 1.5cqw var(--sans); color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .room-tag.working .t-dot { background: #c98a12; }
+  .room-tag.done .t-dot { background: var(--sage); }
+  .room-tag.error .t-dot { background: var(--red); }
+  .parcel-badge {
+    position: absolute; transform: translate(-50%, -50%); pointer-events: none;
+    font: 700 1.6cqw var(--sans); color: #fff; background: var(--sage); border: 2px solid #fffdf9;
+    padding: .3cqw 1.1cqw; border-radius: 99px; box-shadow: 0 1px 4px rgba(43, 37, 33, .2); white-space: nowrap;
+  }
+  .parcel-badge.bad { background: var(--red); }
+
+  /* Perintah Koordinator */
+  .command { padding: 12px 18px 18px; display: grid; gap: 10px; }
+  label.field { display: grid; gap: 4px; font-size: 13px; font-weight: 600; }
+  input[type=text], input[type=url], input[type=search], input[type=password], input[type=date], input[type=time], select, textarea {
+    width: 100%; min-height: 38px; padding: 7px 10px; font-weight: 400; font-size: 14px;
+    background: #fff; border: 1px solid #d4c8b6; border-radius: 8px;
+  }
+  textarea { resize: vertical; min-height: 68px; line-height: 1.45; }
+  .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .spread { justify-content: space-between; }
+  .hint { color: var(--muted); font-size: 12.5px; }
+  .chip {
+    border: 1px solid var(--line); background: transparent; border-radius: 99px;
+    padding: 3px 11px; font-size: 12.5px; min-height: 28px;
+  }
+  .chip:hover { background: #fff; border-color: #c9b9a3; }
+  .tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--line); margin-top: 6px; flex-wrap: wrap; }
+  .tab {
+    border: 0; background: none; padding: 8px 12px; font-size: 13.5px; font-weight: 600; color: var(--muted);
+    border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap;
+  }
+  .tab[aria-selected=true] { color: var(--clay-dark); border-bottom-color: var(--clay); }
+  .output { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; min-height: 96px; max-height: 680px; overflow-y: auto; padding: 4px 2px; }
+  .output.empty { color: var(--muted); }
+  .check { display: flex; gap: 8px; align-items: center; font-size: 13.5px; }
+  .check input { width: 16px; height: 16px; margin: 0; accent-color: var(--clay); flex: none; }
+
+  /* Laporan terstruktur */
+  .rep { display: grid; gap: 12px; white-space: normal; }
+  .rep h3 { font: 700 12px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin-bottom: 3px; }
+  .rep p { white-space: pre-wrap; }
+  .rep ul, .rep ol { margin: 0; padding-left: 20px; display: grid; gap: 2px; }
+  .blk { border: 1px solid var(--line); border-radius: 8px; padding: 10px 12px; background: #fff; display: grid; gap: 10px; }
+  .blk-head { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+  .kicker { font: 700 11.5px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--clay-dark); }
+  .blk-title { font-weight: 700; }
+  .hook { font: italic 16px/1.4 var(--serif); border-left: 3px solid var(--clay); padding-left: 10px; }
+  .script-wrap { overflow-x: auto; }
+  table.script { width: 100%; border-collapse: collapse; font-size: 13px; }
+  table.script th, table.script td { text-align: left; vertical-align: top; padding: 5px 6px; border-top: 1px solid var(--line); }
+  table.script th { font-size: 11.5px; color: var(--muted); font-weight: 600; border-top: 0; white-space: nowrap; }
+  .sched { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .cap textarea { min-height: 130px; }
+  .cap-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+  .counter { font: 400 11.5px var(--sans); color: var(--muted); font-variant-numeric: tabular-nums; }
+  .counter.over { color: var(--red); font-weight: 700; }
+  .platforms { display: flex; gap: 14px; flex-wrap: wrap; align-items: center; }
+  .pill { font-size: 11.5px; font-weight: 600; padding: 2px 8px; border-radius: 99px; background: #efe8db; color: #5e5349; overflow-wrap: anywhere; }
+  .pill.ok { background: var(--sage-soft); color: #3b5a40; }
+  .pill.bad { background: var(--red-soft); color: #7c211d; }
+  .pill.warn { background: var(--gold-soft); color: var(--gold); }
+  .media-box { border: 1px dashed #d4c8b6; border-radius: 8px; padding: 10px; display: grid; gap: 8px; background: #fffaf3; }
+  .media-box h4 { margin: 0; font: 700 12px var(--sans); letter-spacing: .04em; text-transform: uppercase; color: var(--clay-dark); }
+  .media-preview { display: block; max-width: 100%; max-height: 300px; width: auto; border-radius: 6px; border: 1px solid var(--line); background: #fff; }
+  .media-modes { display: flex; gap: 14px; flex-wrap: wrap; }
+  .file-pick { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+  .file-pick input[type=file] { font-size: 13px; max-width: 100%; }
+  .rep section.cek { background: var(--red-soft); border-radius: 8px; padding: 8px 10px; }
+  .rep section.cek h3 { color: #7c211d; }
+  .utas-part { display: grid; gap: 4px; }
+  .publish-bar { position: sticky; bottom: 0; background: var(--card); padding: 10px 0 2px; border-top: 1px solid var(--line); }
+  .alert { padding: 9px 12px; border-radius: 8px; background: var(--red-soft); color: #7c211d; font-size: 13.5px; }
+
+  dialog { border: 1px solid var(--line); border-radius: var(--radius); padding: 0; width: min(560px, calc(100vw - 32px)); background: var(--card); color: var(--ink); }
+  dialog::backdrop { background: rgba(43, 37, 33, .45); }
+  .dlg { padding: 20px; display: grid; gap: 14px; }
+  .dlg h2 { font: 600 20px var(--serif); }
+  code { font: 12.5px var(--mono); background: #f1eadd; padding: 1px 4px; border-radius: 4px; overflow-wrap: anywhere; }
+  pre.contract { margin: 4px 0 0; font: 12px/1.45 var(--mono); background: #f1eadd; padding: 8px 10px; border-radius: 6px; overflow-x: auto; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 20px; transform: translateX(-50%); z-index: 10;
+    display: flex; gap: 12px; align-items: center; max-width: calc(100vw - 32px);
+    background: var(--ink); color: #fff; padding: 9px 14px; border-radius: 8px; font-size: 14px;
+  }
+  .toast button { background: none; border: 0; color: #f2c39f; font-weight: 700; padding: 0; }
+
+  @media (max-width: 980px) {
+    .layout { grid-template-columns: minmax(0, 1fr); }
+  }
+  @media (max-width: 640px) {
+    .scene { overflow-x: auto; }
+    .office { min-width: 560px; }
+  }
+  @media (max-width: 480px) {
+    .brand p { display: none; }
+    .item-actions { grid-template-columns: repeat(3, 1fr); }
+    .item-actions select { grid-column: 1 / -1; }
+    .add form, .sched { grid-template-columns: 1fr; }
+    .filter { font-size: 10.5px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after { animation: none !important; transition: none !important; }
+  }
+</style>
+</head>
+<body>
+
+<header class="topbar">
+  <div class="brand">
+    <h1>Kantor Relawan Digital</h1>
+    <p>Gibran For 2029 · halaman pendukung, bukan akun resmi</p>
+  </div>
+  <div class="row">
+    <button class="btn" id="authBtn" type="button">
+      <span class="dot" id="authDot"></span><span id="authLabel">Masuk</span>
+    </button>
+  </div>
+</header>
+
+<main class="layout">
+  <div class="col">
+    <section class="card scene" aria-label="Denah kantor" tabindex="-1">
+      <div class="office" id="office" role="group" aria-label="Lima ruangan: Riset dan Cek Fakta, Content, Sosmed, Koordinator, dan Arsip Konten">
+        <img src="assets/kantor-3d.jpg" alt="" width="704" height="494">
+      </div>
+    </section>
+
+    <section class="card" id="commandCard">
+      <div class="card-head">
+        <h2>Perintah Koordinator</h2>
+        <p>Dikerjakan Tim Relawan Digital (AI). Semua draf wajib dicek fakta oleh manusia sebelum dijadwalkan ke Facebook dan Threads lewat Zernio.</p>
+      </div>
+      <form class="command" id="commandForm">
+        <label class="field">
+          <span>Perintah untuk tim</span>
+          <textarea id="perintah" rows="2" maxlength="1500" placeholder="Buat rencana konten minggu ini tentang program dan rekam jejak"></textarea>
+        </label>
+        <div class="row" id="presets" aria-label="Contoh perintah"></div>
+        <div class="row spread">
+          <span class="hint" id="runStatus" role="status">Ctrl + Enter untuk mengirim.</span>
+          <button class="btn primary" id="sendBtn" type="submit">Kirim ke Tim</button>
+        </div>
+        <div class="alert" id="commandError" role="alert" hidden></div>
+
+        <div class="tabs" role="tablist" aria-label="Hasil kerja tim">
+          <button class="tab" type="button" role="tab" id="tab-analyst" data-tab="analyst" aria-controls="output">Riset &amp; Cek Fakta</button>
+          <button class="tab" type="button" role="tab" id="tab-content" data-tab="content" aria-controls="output">Content</button>
+          <button class="tab" type="button" role="tab" id="tab-sosmed" data-tab="sosmed" aria-controls="output">Sosmed</button>
+        </div>
+        <div class="output empty" id="output" role="tabpanel" tabindex="0"></div>
+        <div class="row spread" id="outputFoot" hidden>
+          <span class="row"><span class="hint" id="outputTime"></span><span class="row" id="outputBadges"></span></span>
+          <button class="btn small" id="copyOutput" type="button">Salin bagian ini</button>
+        </div>
+      </form>
+    </section>
+  </div>
+
+</main>
+
+<dialog id="login" aria-labelledby="loginTitle">
+  <form class="dlg" id="loginForm" novalidate>
+    <h2 id="loginTitle">Masuk sebagai Koordinator</h2>
+    <p class="hint">Perintah ke Tim Relawan Digital dan penjadwalan Zernio hanya bisa dijalankan setelah masuk. Sesi berlaku 12 jam di browser ini.</p>
+    <label class="field">Kata sandi kantor
+      <input type="password" id="loginPassword" autocomplete="current-password" required>
+    </label>
+    <div class="alert" id="loginError" role="alert" hidden></div>
+    <div class="row" style="justify-content:flex-end">
+      <button class="btn" type="button" id="closeLogin">Batal</button>
+      <button class="btn primary" type="submit" id="loginBtn">Masuk</button>
+    </div>
+  </form>
+</dialog>
+
+
+<div class="toast" id="toast" role="status" hidden></div>
+
+<script>
+(() => {
+  'use strict';
+
+  /* ---------- Data dasar ---------- */
+  const KEYS = { hasil: 'relawan.hasilTim' };
+  const FB_MAX = 5000, TH_MAX = 500;
+  const PRESETS = ['Rencana konten minggu ini tentang program kerja', 'Rekam jejak yang inspiratif', 'Utas edukasi tentang satu program'];
+  const ROLES = { analyst: 'Riset & Cek Fakta', content: 'Content', sosmed: 'Sosmed' };
+
+  const $ = id => document.getElementById(id);
+  const store = {
+    get(key, fallback) {
+      try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); }
+      catch { return fallback; }
+    },
+    set(key, value) {
+      try { localStorage.setItem(key, JSON.stringify(value)); return true; }
+      catch { toast('Browser menolak penyimpanan. Perubahan hilang saat halaman ditutup.'); return false; }
+    }
+  };
+
+  const state = {
+    masuk: false,
+    publishing: false,
+    uploading: 0,
+    cekFakta: false,
+    hasil: store.get(KEYS.hasil, null),
+    tim: 'idle',            // idle | working | done | error
+    tab: 'analyst'
+  };
+
+  /* ---------- Denah kantor 3D ---------- */
+  // Semua koordinat dalam piksel gambar assets/kantor-3d.jpg (704 x 494).
+  // tag = sudut kiri atas papan nama (menutupi label yang tercetak di gambar),
+  // area = poligon lantai untuk klik/sorot, glow = posisi layar monitor.
+  const IMG_W = 704, IMG_H = 494;
+  const ROOMS = [
+    { id: 'analyst', label: 'Riset & Cek Fakta', tag: [329, 0], area: '190,125 315,45 430,110 300,190', glow: [333, 128] },
+    { id: 'content', label: 'Content', tag: [443, 64], area: '300,215 430,140 520,200 400,280', glow: [425, 200] },
+    { id: 'sosmed', label: 'Sosmed', tag: [543, 122], area: '410,290 540,210 660,240 660,300 540,360', glow: [560, 255] },
+    { id: 'manager', label: 'Ruang Koordinator', tag: [5, 362], area: '35,270 185,180 305,240 200,330', glow: [210, 215] },
+    { id: 'arsip', label: 'Arsip Konten', tag: [141, 441], area: '200,340 330,280 510,380 400,450', glow: [318, 322] }
+  ];
+  const PARCEL_AT = [432, 312];
+  const at = (node, [x, y]) => { node.style.left = (x / IMG_W * 100) + '%'; node.style.top = (y / IMG_H * 100) + '%'; };
+
+  function buildOffice() {
+    const office = $('office');
+    office.insertAdjacentHTML('beforeend', `<svg class="areas" viewBox="0 0 ${IMG_W} ${IMG_H}" aria-hidden="true">` +
+      ROOMS.map(r => `<polygon class="room-shape" id="shape-${r.id}" data-room="${r.id}" points="${r.area}"/>`).join('') + '</svg>');
+    ROOMS.forEach(r => {
+      const glow = el('div', 'glow');
+      glow.id = 'glow-' + r.id;
+      at(glow, r.glow);
+      office.append(glow);
+    });
+    const badge = el('div', 'parcel-badge');
+    badge.id = 'parcelBadge';
+    badge.hidden = true;
+    at(badge, PARCEL_AT);
+    office.append(badge);
+    ROOMS.forEach(r => {
+      const tag = el('button', 'room-tag');
+      tag.type = 'button';
+      tag.id = 'tag-' + r.id;
+      tag.dataset.room = r.id;
+      at(tag, r.tag);
+      const text = el('span');
+      text.append(el('span', 't-name', r.label), el('span', 't-status'));
+      text.lastChild.id = 'status-' + r.id;
+      tag.append(el('span', 't-dot'), text);
+      office.append(tag);
+    });
+  }
+
+  function setRoom(id, cls, text) {
+    const tag = $('tag-' + id), glow = $('glow-' + id);
+    ['idle', 'working', 'done', 'error'].forEach(c => { tag.classList.remove(c); glow.classList.remove(c); });
+    tag.classList.add(cls); glow.classList.add(cls);
+    $('status-' + id).textContent = text;
+    const label = ROOMS.find(r => r.id === id).label;
+    tag.setAttribute('aria-label', `${label}: ${text}`);
+  }
+
+  function renderOffice() {
+    const words = { idle: 'Siaga', working: 'Sedang bekerja', done: 'Laporan siap', error: 'Gagal' };
+    Object.keys(ROLES).forEach(id => setRoom(id, state.tim, words[state.tim]));
+    const managerText = { idle: 'Siap memberi perintah', working: 'Menunggu tim', done: 'Laporan diterima', error: 'Perlu dicek' };
+    setRoom('manager', state.tim === 'error' ? 'error' : state.tim === 'done' ? 'done' : 'idle', managerText[state.tim]);
+
+    // Arsip Konten: jumlah postingan yang sudah terjadwal dari laporan terakhir.
+    const terjadwal = (state.hasil?.posts || []).reduce((n, d) => n + Object.values(d.hasil || {}).filter(x => x.ok).length, 0);
+    setRoom('arsip', terjadwal ? 'done' : 'idle', terjadwal ? `${terjadwal} postingan terjadwal` : 'Belum ada jadwal');
+    const badge = $('parcelBadge');
+    badge.hidden = !terjadwal;
+    badge.textContent = `${terjadwal} terjadwal`;
+  }
+
+  function selectRoom(id) {
+    document.querySelectorAll('.room-tag.selected, .room-shape.selected').forEach(t => t.classList.remove('selected'));
+    $('tag-' + id).classList.add('selected');
+    $('shape-' + id).classList.add('selected');
+    $('commandCard').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (id === 'manager') $('perintah').focus({ preventScroll: true });
+    else if (id === 'arsip') setTab('sosmed');
+    else setTab(id);
+  }
+
+  function bindOffice() {
+    const office = $('office');
+    const roomOf = e => e.target.closest('[data-room]')?.dataset.room;
+    const clearHot = () => document.querySelectorAll('.room-shape.hot').forEach(g => g.classList.remove('hot'));
+    office.addEventListener('click', e => { const id = roomOf(e); if (id) selectRoom(id); });
+    office.addEventListener('pointerover', e => {
+      const id = roomOf(e);
+      clearHot();
+      if (id) $('shape-' + id).classList.add('hot');
+    });
+    office.addEventListener('pointerleave', clearHot);
+  }
+
+  /* ---------- Toast ---------- */
+  let toastTimer;
+  function toast(message, action) {
+    const el = $('toast');
+    el.textContent = '';
+    el.append(document.createTextNode(message));
+    if (action) {
+      const b = document.createElement('button');
+      b.type = 'button'; b.textContent = action.label;
+      b.onclick = () => { el.hidden = true; action.run(); };
+      el.append(b);
+    }
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, action ? 7000 : 3500);
+  }
+  async function copyText(text, done) {
+    try { await navigator.clipboard.writeText(text); toast(done); }
+    catch { toast('Tidak bisa menyalin otomatis di browser ini.'); }
+  }
+
+  /* ---------- API server (Vercel) ---------- */
+  // Semua panggilan ke Gemini, WhatsApp, dan Zernio lewat /api: kunci rahasia hanya ada di server Vercel.
+  async function api(path, body) {
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 90000);
+    let res;
+    try {
+      res = await fetch(path, body === undefined
+        ? { credentials: 'same-origin', signal: ctl.signal }
+        : { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body), signal: ctl.signal });
+    } catch (err) {
+      throw new Error(err.name === 'AbortError'
+        ? 'Server tidak membalas selama 90 detik. Cek WhatsApp atau Logs di Vercel sebelum mengirim ulang.'
+        : 'Server kantor tidak bisa dihubungi. Halaman ini harus dibuka dari domain Vercel.');
+    } finally { clearTimeout(timer); }
+    let data = null;
+    try { data = await res.json(); } catch { /* balasan kosong */ }
+    if (res.status === 401 && path !== '/api/login') {
+      state.masuk = false; renderAuth(); openLogin();
+    }
+    if (!res.ok) throw new Error(data?.error || `Server membalas HTTP ${res.status}.`);
+    return data || {};
+  }
+
+  /* ---------- Masuk / keluar ---------- */
+  function renderAuth() {
+    $('authDot').classList.toggle('on', state.masuk);
+    $('authLabel').textContent = state.masuk ? 'Koordinator · Keluar' : 'Masuk';
+    $('authBtn').title = state.masuk ? 'Akhiri sesi di browser ini' : 'Masuk sebagai Koordinator';
+  }
+  function openLogin() {
+    $('loginError').hidden = true;
+    $('loginPassword').value = '';
+    if (!$('login').open) $('login').showModal();
+  }
+  async function login(e) {
+    e.preventDefault();
+    const btn = $('loginBtn');
+    btn.disabled = true;
+    try {
+      await api('/api/login', { password: $('loginPassword').value });
+      state.masuk = true;
+      $('login').close();
+      renderAuth();
+      toast('Berhasil masuk. Sesi berlaku 12 jam.');
+    } catch (ex) {
+      $('loginError').textContent = ex.message;
+      $('loginError').hidden = false;
+      $('loginPassword').select();
+    } finally { btn.disabled = false; }
+  }
+  async function authClick() {
+    if (!state.masuk) { openLogin(); return; }
+    try { await api('/api/logout', {}); } catch { /* cookie tetap dihapus saat kedaluwarsa */ }
+    state.masuk = false;
+    renderAuth();
+    toast('Sudah keluar.');
+  }
+  async function checkSession() {
+    try { state.masuk = !!(await api('/api/session')).masuk; }
+    catch { state.masuk = false; }
+    renderAuth();
+  }
+
+  /* ---------- Perintah Koordinator ---------- */
+  function setTab(id) {
+    state.tab = id;
+    document.querySelectorAll('.tab').forEach(t => {
+      const on = t.dataset.tab === id;
+      t.setAttribute('aria-selected', on);
+      t.tabIndex = on ? 0 : -1;
+    });
+    $('output').setAttribute('aria-labelledby', 'tab-' + id);
+    renderOutput();
+  }
+
+  // Teks AI selalu masuk sebagai text node; hanya **tebal** yang diubah jadi elemen.
+  function fillRich(el, text) {
+    el.textContent = '';
+    String(text).split(/\*\*(.+?)\*\*/g).forEach((part, i) => {
+      if (i % 2) { const b = document.createElement('strong'); b.textContent = part; el.append(b); }
+      else if (part) el.append(document.createTextNode(part));
+    });
+  }
+
+  const saveHasil = () => store.set(KEYS.hasil, state.hasil);
+  const list = items => { const u = el('ul'); items.forEach(t => u.append(el('li', '', t))); return u; };
+  function section(title, body) {
+    const s = el('section');
+    s.append(el('h3', '', title), typeof body === 'string' ? el('p', '', body) : body);
+    return s;
+  }
+  function copyBtn(label, getText, done) {
+    const b = el('button', 'btn small', label);
+    b.type = 'button';
+    b.onclick = () => copyText(getText(), done);
+    return b;
+  }
+
+  // Data Analyst
+  const ANALYST_FIELDS = [
+    ['ringkasan', 'Ringkasan'], ['isu_utama', 'Isu utama'], ['poin_program', 'Poin program'],
+    ['rekam_jejak', 'Rekam jejak & sumber'], ['perlu_dicek', '⚠️ Wajib dicek sebelum posting'], ['catatan', 'Catatan']
+  ];
+  const hasValue = v => Array.isArray(v) ? v.length > 0 : !!v;
+  function viewAnalyst(a) {
+    const w = el('div', 'rep');
+    ANALYST_FIELDS.forEach(([k, label]) => {
+      if (!hasValue(a[k])) return;
+      const sec = section(label, Array.isArray(a[k]) ? list(a[k]) : a[k]);
+      if (k === 'perlu_dicek') sec.className = 'cek';
+      w.append(sec);
+    });
+    return w;
+  }
+  const analystText = a => ANALYST_FIELDS.filter(([k]) => hasValue(a[k]))
+    .map(([k, label]) => label.toUpperCase() + '\n' + (Array.isArray(a[k]) ? a[k].map(t => '• ' + t).join('\n') : a[k]))
+    .join('\n\n');
+
+  // Content
+  function dayText(d) {
+    const out = [`HARI ${d.hari} · ${(d.format || 'Konten').toUpperCase()}${d.judul ? ' — ' + d.judul : ''}`];
+    if (d.hook) out.push('Hook: ' + d.hook);
+    if (d.skrip?.length) {
+      out.push('', 'Skrip:');
+      d.skrip.forEach(k => out.push(`[${k.waktu || '-'} dtk] Visual: ${k.visual || '-'} | Teks layar: ${k.teks_layar || '-'} | VO: ${k.voiceover || '-'}`));
+    }
+    if (d.slide?.length) { out.push('', 'Slide:'); d.slide.forEach((t, i) => out.push(`${i + 1}. ${t}`)); }
+    if (d.cta) out.push('', 'CTA: ' + d.cta);
+    return out.join('\n');
+  }
+  function viewContent(c) {
+    const w = el('div', 'rep');
+    if (c.tema) w.append(section('Tema minggu ini', c.tema));
+    (c.hari || []).forEach(d => {
+      const b = el('article', 'blk');
+      const head = el('div', 'blk-head');
+      const t = el('div');
+      t.append(el('div', 'kicker', `Hari ${d.hari} · ${d.format || 'Konten'}`), el('div', 'blk-title', d.judul || ''));
+      head.append(t, copyBtn('Salin skrip', () => dayText(d), `Skrip hari ${d.hari} disalin.`));
+      b.append(head);
+      if (d.hook) b.append(el('p', 'hook', d.hook));
+      if (d.skrip?.length) {
+        const wrap = el('div', 'script-wrap'), table = el('table', 'script'), tr = el('tr');
+        ['Detik', 'Visual', 'Teks di layar', 'Voiceover'].forEach(h => tr.append(el('th', '', h)));
+        table.append(tr);
+        d.skrip.forEach(k => {
+          const row = el('tr');
+          [k.waktu, k.visual, k.teks_layar, k.voiceover].forEach(v => row.append(el('td', '', v || '–')));
+          table.append(row);
+        });
+        wrap.append(table);
+        b.append(section('Skrip per adegan', wrap));
+      }
+      if (d.slide?.length) {
+        const o = el('ol');
+        d.slide.forEach(x => o.append(el('li', '', x)));
+        b.append(section('Isi slide', o));
+      }
+      if (d.cta) b.append(section('Ajakan (CTA)', d.cta));
+      w.append(b);
+    });
+    return w;
+  }
+  const contentText = c => [c.tema && 'TEMA: ' + c.tema, ...(c.hari || []).map(dayText)].filter(Boolean).join('\n\n');
+
+  // Sosmed: draf Facebook + Threads (satu postingan atau utas) yang dicek manusia lalu dijadwalkan ke Zernio
+  const todayWib = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jakarta' }).format(new Date());
+  const addDays = (ymd, n) => new Date(Date.parse(ymd + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
+  const PLATFORM_NAME = { facebook: 'Facebook', threads: 'Threads' };
+
+  function makeDrafts(posts) {
+    const start = addDays(todayWib(), 1);
+    return (posts || []).map((p, i) => {
+      const m = /(\d{1,2})[.:](\d{2})/.exec(p.jam_wib || '');
+      const jam = m && +m[1] < 24 && +m[2] < 60 ? `${m[1].padStart(2, '0')}:${m[2]}` : '19:00';
+      const utas = (p.utas_threads || []).slice(0, 10).map(t => String(t).slice(0, TH_MAX));
+      return {
+        hari: i + 1, tanggal: addDays(start, i), jam,
+        captionFb: [p.caption_facebook, (p.hashtag || []).join(' ')].filter(Boolean).join('\n\n').slice(0, FB_MAX),
+        captionThreads: String(p.caption_threads || '').slice(0, TH_MAX),
+        utas, modeThreads: utas.length >= 2 ? 'utas' : 'satu',
+        mediaUrl: '', facebook: !!p.caption_facebook, threads: !!(p.caption_threads || utas.length), hasil: {}
+      };
+    });
+  }
+
+  const scheduled = (d, platform) => !!d.hasil?.[platform]?.ok;
+  const utasAktif = d => (d.utas || []).map(t => t.trim()).filter(Boolean);
+  function draftProblems(d, platforms) {
+    const out = [], t = Date.parse(`${d.tanggal}T${d.jam}:00+07:00`);
+    if (isNaN(t)) out.push(`Hari ${d.hari}: tanggal atau jam belum diisi.`);
+    else if (t < Date.now() + 5 * 60000) out.push(`Hari ${d.hari}: jadwal minimal 5 menit dari sekarang.`);
+    if (platforms.includes('facebook') && (!d.captionFb.trim() || d.captionFb.length > FB_MAX))
+      out.push(`Hari ${d.hari}: caption Facebook kosong atau lebih dari ${FB_MAX} karakter.`);
+    if (platforms.includes('threads')) {
+      if (d.modeThreads === 'utas') {
+        const u = utasAktif(d);
+        if (u.length < 2) out.push(`Hari ${d.hari}: utas minimal 2 bagian.`);
+        if (u.some(x => x.length > TH_MAX)) out.push(`Hari ${d.hari}: ada bagian utas lebih dari ${TH_MAX} karakter.`);
+      } else if (!d.captionThreads.trim() || d.captionThreads.length > TH_MAX) {
+        out.push(`Hari ${d.hari}: teks Threads kosong atau lebih dari ${TH_MAX} karakter.`);
+      }
+    }
+    return out;
+  }
+
+  function textArea(label, value, max, onInput, rows) {
+    const wrap = el('label', 'field cap');
+    const head = el('span', 'cap-head');
+    const counter = el('span', 'counter');
+    const area = el('textarea');
+    area.value = value;
+    if (rows) area.rows = rows;
+    const count = () => { counter.textContent = `${area.value.length}/${max}`; counter.classList.toggle('over', area.value.length > max); };
+    area.oninput = () => { onInput(area.value); count(); };
+    area.onchange = saveHasil;
+    count();
+    head.append(el('span', '', label), counter);
+    wrap.append(head, area);
+    return wrap;
+  }
+  const captionField = (d, key, label, max) => textArea(label, d[key], max, v => { d[key] = v; });
+
+  function inputField(label, type, value, onChange, attrs = {}) {
+    const f = el('label', 'field', label);
+    const i = el('input');
+    i.type = type; i.value = value;
+    Object.assign(i, attrs);
+    i.onchange = () => { onChange(i.value.trim()); saveHasil(); };
+    f.append(i);
+    return f;
+  }
+
+  function viewUtas(d) {
+    const box = el('div', 'rep');
+    d.utas = d.utas || [];
+    d.utas.forEach((t, k) => {
+      const part = textArea(`Bagian ${k + 1}`, t, TH_MAX, v => { d.utas[k] = v; }, 3);
+      part.classList.add('utas-part');
+      box.append(part);
+    });
+    const row = el('div', 'row');
+    const add = el('button', 'btn small', 'Tambah bagian');
+    add.type = 'button'; add.disabled = d.utas.length >= 10;
+    add.onclick = () => { d.utas.push(''); saveHasil(); renderOutput(); };
+    const del = el('button', 'btn small', 'Hapus bagian terakhir');
+    del.type = 'button'; del.disabled = d.utas.length <= 2;
+    del.onclick = () => { d.utas.pop(); saveHasil(); renderOutput(); };
+    row.append(add, del, el('span', 'hint', 'Bagian pertama tampil sebagai postingan utama, bagian berikutnya menjadi balasan bersambung.'));
+    box.append(row);
+    return box;
+  }
+
+  // Kecilkan foto di browser (sisi terpanjang 1536 px, JPEG) agar cepat dikirim dan muat di batas Vercel.
+  function shrinkImage(file) {
+    return new Promise((resolve, reject) => {
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, 1536 / Math.max(img.naturalWidth, img.naturalHeight));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.round(img.naturalWidth * scale);
+        canvas.height = Math.round(img.naturalHeight * scale);
+        const ctx = canvas.getContext('2d');
+        ctx.fillStyle = '#fff';
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+        URL.revokeObjectURL(url);
+        resolve({ data: canvas.toDataURL('image/jpeg', 0.85).split(',')[1], mimeType: 'image/jpeg' });
+      };
+      img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Foto tidak bisa dibaca.')); };
+      img.src = url;
+    });
+  }
+
+  async function uploadPhoto(d, file) {
+    if (state.uploading) return;
+    if (!state.masuk) { openLogin(); return; }
+    let gambar;
+    try { gambar = await shrinkImage(file); }
+    catch (ex) { toast(ex.message + ' Coba file JPG atau PNG lain.'); return; }
+    state.uploading = d.hari;
+    renderOutput();
+    try {
+      const data = await api('/api/upload', { gambar });
+      if (!data.ok || !data.url) throw new Error(data.pesan || 'Foto gagal diunggah.');
+      d.mediaUrl = data.url;
+      saveHasil();
+      toast('Foto terunggah.');
+    } catch (ex) {
+      toast(ex.message);
+    } finally {
+      state.uploading = 0;
+      renderOutput();
+    }
+  }
+
+  // Foto opsional, hanya foto milik sendiri/relawan. Kantor ini sengaja tidak membuat foto AI tentang tokoh nyata.
+  function viewMedia(d) {
+    const box = el('div', 'media-box');
+    box.append(el('h4', '', 'Foto (opsional)'));
+    if (/^https:\/\/\S+$/.test(d.mediaUrl || '')) {
+      const isVideo = /\.(mp4|mov|m4v)(\?|$)/i.test(d.mediaUrl);
+      const prev = el(isVideo ? 'video' : 'img', 'media-preview');
+      prev.src = d.mediaUrl;
+      if (isVideo) { prev.controls = true; prev.muted = true; } else prev.alt = `Foto postingan hari ${d.hari}`;
+      box.append(prev);
+    }
+    const busy = state.uploading === d.hari;
+    const pick = el('div', 'file-pick');
+    const file = el('input');
+    file.type = 'file'; file.accept = 'image/jpeg,image/png,image/webp'; file.hidden = true;
+    file.onchange = () => { if (file.files[0]) uploadPhoto(d, file.files[0]); };
+    const choose = el('button', 'btn small', busy ? 'Mengunggah…' : d.mediaUrl ? 'Ganti foto' : 'Unggah foto');
+    choose.type = 'button'; choose.disabled = !!state.uploading;
+    choose.onclick = () => file.click();
+    pick.append(file, choose, el('span', 'hint', 'Pakai foto milik sendiri atau relawan yang boleh dipublikasikan. Hindari foto hasil editan yang menyesatkan.'));
+    box.append(pick);
+    return box;
+  }
+
+  function viewPost(d) {
+    const b = el('article', 'blk');
+    const head = el('div', 'blk-head');
+    head.append(el('div', 'kicker', `Postingan hari ${d.hari}`));
+    const copies = el('div', 'row');
+    copies.append(
+      copyBtn('Salin FB', () => d.captionFb, 'Caption Facebook disalin.'),
+      copyBtn('Salin Threads', () => (d.modeThreads === 'utas' ? utasAktif(d).join('\n\n') : d.captionThreads), 'Teks Threads disalin.'));
+    head.append(copies);
+    b.append(head);
+
+    const sched = el('div', 'sched');
+    sched.append(
+      inputField('Tanggal tayang', 'date', d.tanggal, v => { d.tanggal = v; }, { min: todayWib() }),
+      inputField('Jam (WIB)', 'time', d.jam, v => { d.jam = v; })
+    );
+    b.append(sched, captionField(d, 'captionFb', 'Caption Facebook', FB_MAX));
+
+    const modes = el('div', 'media-modes');
+    [['satu', 'Threads: satu postingan'], ['utas', 'Threads: utas bersambung']].forEach(([val, label]) => {
+      const l = el('label', 'check'), r = el('input');
+      r.type = 'radio'; r.name = 'modeThreads-' + d.hari; r.value = val;
+      r.checked = d.modeThreads === val;
+      r.disabled = scheduled(d, 'threads');
+      r.onchange = () => {
+        d.modeThreads = val;
+        if (val === 'utas' && (d.utas || []).length < 2) d.utas = [d.captionThreads || '', ''];
+        saveHasil(); renderOutput();
+      };
+      l.append(r, label);
+      modes.append(l);
+    });
+    b.append(modes, d.modeThreads === 'utas' ? viewUtas(d) : captionField(d, 'captionThreads', 'Teks Threads', TH_MAX));
+
+    b.append(viewMedia(d),
+      inputField('URL foto/video (opsional)', 'url', d.mediaUrl, v => { d.mediaUrl = v; renderOutput(); },
+        { placeholder: 'https://… (diisi otomatis setelah unggah foto)', inputMode: 'url' }));
+
+    const plats = el('div', 'platforms');
+    ['facebook', 'threads'].forEach(p => {
+      const res = d.hasil?.[p];
+      const c = el('label', 'check');
+      const box = el('input');
+      box.type = 'checkbox';
+      box.checked = !!d[p] && !scheduled(d, p);
+      box.disabled = scheduled(d, p) || state.publishing;
+      box.onchange = () => { d[p] = box.checked; saveHasil(); };
+      c.append(box, PLATFORM_NAME[p]);
+      plats.append(c);
+      if (res) plats.append(el('span', 'pill ' + (res.ok ? 'ok' : 'bad'), res.ok ? `${PLATFORM_NAME[p]} terjadwal` : `${PLATFORM_NAME[p]}: ${res.pesan}`));
+    });
+    b.append(plats);
+    return b;
+  }
+
+  function viewSosmed(h) {
+    const w = el('div', 'rep');
+    h.posts.forEach(d => w.append(viewPost(d)));
+    const bar = el('div', 'publish-bar');
+    const cek = el('label', 'check');
+    const box = el('input');
+    box.type = 'checkbox'; box.checked = state.cekFakta; box.disabled = state.publishing;
+    box.onchange = () => { state.cekFakta = box.checked; renderOutput(); };
+    cek.append(box, 'Saya sudah mengecek fakta, sumber, dan isi semua postingan yang akan dijadwalkan.');
+    const row = el('div', 'row spread');
+    row.append(el('span', 'hint', 'Waktu memakai WIB. Postingan yang sudah terjadwal tidak dikirim ulang.'));
+    const btn = el('button', 'btn primary', state.publishing ? 'Menjadwalkan…' : 'Jadwalkan ke Zernio');
+    btn.type = 'button';
+    btn.disabled = state.publishing || !state.cekFakta;
+    btn.onclick = publish;
+    row.append(btn);
+    bar.append(cek, row);
+    w.append(bar);
+    return w;
+  }
+  const sosmedText = h => h.posts.map(d =>
+    `HARI ${d.hari} · ${d.tanggal} ${d.jam} WIB\n\nFACEBOOK\n${d.captionFb}\n\nTHREADS${d.modeThreads === 'utas' ? ' (UTAS)' : ''}\n` +
+    (d.modeThreads === 'utas' ? utasAktif(d).join('\n\n') : d.captionThreads)).join('\n\n— — —\n\n');
+
+  // Laporan lama (sebelum format JSON) masih berupa teks biasa.
+  function hasPart(h, tab) {
+    const p = h?.[tab];
+    if (typeof p === 'string') return !!p;
+    if (!p) return false;
+    if (tab === 'analyst') return ANALYST_FIELDS.some(([k]) => hasValue(p[k]));
+    if (tab === 'content') return !!(p.tema || p.hari?.length);
+    return !!h.posts?.length;
+  }
+  function partText(tab) {
+    const h = state.hasil, p = h?.[tab];
+    if (typeof p === 'string') return p;
+    return tab === 'analyst' ? analystText(p) : tab === 'content' ? contentText(p) : sosmedText(h);
+  }
+
+  function renderBadges() {
+    const box = $('outputBadges'), h = state.hasil;
+    box.textContent = '';
+    if (!h) return;
+    if (h.status === 'sebagian') box.append(el('span', 'pill warn', 'Laporan sebagian'));
+    if (h.wa) box.append(el('span', 'pill ' + (h.wa.terkirim ? 'ok' : 'bad'), h.wa.terkirim ? 'WA terkirim' : 'WA gagal'));
+    if (h.wa && !h.wa.terkirim) box.lastChild.title = h.wa.info || '';
+    if (h.executionId) box.append(el('span', 'hint', `ID #${h.executionId}`));
+  }
+
+  function renderOutput() {
+    const out = $('output'), h = state.hasil;
+    const keepScroll = out.scrollTop;
+    out.textContent = '';
+    if (state.tim === 'working') {
+      out.className = 'output empty';
+      out.textContent = `${ROLES[state.tab]} sedang menyusun bagiannya…`;
+      $('outputFoot').hidden = true;
+      return;
+    }
+    if (hasPart(h, state.tab)) {
+      const p = h[state.tab];
+      out.className = 'output';
+      if (typeof p === 'string') fillRich(out, p);
+      else out.append(state.tab === 'analyst' ? viewAnalyst(p) : state.tab === 'content' ? viewContent(p) : viewSosmed(h));
+      out.scrollTop = keepScroll;
+      $('outputFoot').hidden = false;
+      $('outputTime').textContent = h.waktu ? 'Laporan ' + formatTime(h.waktu) : '';
+      renderBadges();
+    } else {
+      out.className = 'output empty';
+      out.textContent = h
+        ? `Bagian ${ROLES[state.tab]} kosong pada laporan terakhir.`
+        : `Hasil ${ROLES[state.tab]} muncul di sini setelah perintah dikirim.`;
+      $('outputFoot').hidden = true;
+    }
+  }
+
+  let runTick;
+  async function sendCommand(e) {
+    e.preventDefault();
+    if (state.tim === 'working') return;
+    if (!state.masuk) { openLogin(); return; }
+    const perintah = $('perintah').value.trim() || $('perintah').placeholder;
+    const err = $('commandError');
+    err.hidden = true;
+    state.tim = 'working';
+    $('sendBtn').disabled = true;
+    const started = Date.now();
+    const tick = () => { $('runStatus').textContent = `Tim sedang bekerja… ${Math.round((Date.now() - started) / 1000)} detik`; };
+    tick(); runTick = setInterval(tick, 1000);
+    renderOffice(); renderOutput();
+    try {
+      const data = await api('/api/marketing', { perintah });
+      const ada = d => d && (hasPart(d, 'analyst') || hasPart(d, 'content') || d.sosmed?.posts?.length);
+      if (!ada(data)) throw new Error(data?.masalah || 'Balasan tidak berisi laporan tim. Coba kirim ulang perintah.');
+      state.hasil = {
+        status: data.status, masalah: data.masalah || '', executionId: data.executionId || '', wa: data.wa || null,
+        analyst: data.analyst || {}, content: data.content || {}, sosmed: data.sosmed || {},
+        posts: makeDrafts(data.sosmed?.posts), perintah, waktu: new Date().toISOString()
+      };
+      state.cekFakta = false;
+      saveHasil();
+      state.tim = data.status === 'gagal' ? 'error' : 'done';
+      const waNote = data.wa && !data.wa.terkirim ? ` ${data.wa.info}` : '';
+      if (data.masalah || waNote) { err.textContent = [data.masalah, waNote.trim()].filter(Boolean).join(' '); err.hidden = false; }
+      $('runStatus').textContent = data.status === 'berhasil' ? 'Laporan selesai. Cek fakta di tab Riset sebelum menjadwalkan.' : 'Laporan selesai sebagian.';
+    } catch (ex) {
+      state.tim = 'error';
+      err.textContent = ex.message;
+      err.hidden = false;
+      $('runStatus').textContent = 'Perintah gagal.';
+    } finally {
+      clearInterval(runTick);
+      $('sendBtn').disabled = false;
+      renderOffice(); renderOutput();
+    }
+  }
+
+  async function publish() {
+    if (state.publishing || !state.hasil?.posts) return;
+    if (!state.masuk) { openLogin(); return; }
+    if (!state.cekFakta) { toast('Centang dulu konfirmasi cek fakta.'); return; }
+    const picked = state.hasil.posts.map(d => ({
+      d, platforms: ['facebook', 'threads'].filter(p => d[p] && !scheduled(d, p))
+    })).filter(x => x.platforms.length);
+    if (!picked.length) { toast('Centang minimal satu platform yang belum terjadwal.'); return; }
+    const problems = picked.flatMap(x => draftProblems(x.d, x.platforms));
+    if (problems.length) { toast(problems[0] + (problems.length > 1 ? ` (+${problems.length - 1} masalah lain)` : '')); return; }
+
+    state.publishing = true;
+    $('runStatus').textContent = 'Menjadwalkan ke Zernio…';
+    renderOutput();
+    try {
+      const data = await api('/api/publish', {
+        konfirmasiCekFakta: true,
+        posts: picked.map(({ d, platforms }) => ({
+          hari: d.hari, tanggal: d.tanggal, jam: d.jam, platforms,
+          captionFacebook: d.captionFb, captionThreads: d.captionThreads,
+          utas: d.modeThreads === 'utas' ? utasAktif(d) : [], mediaUrl: d.mediaUrl
+        }))
+      });
+      (data.hasil || []).forEach(h => {
+        const d = state.hasil.posts.find(x => x.hari === h.hari);
+        if (!d) return;
+        d.hasil = d.hasil || {};
+        d.hasil[h.platform] = { ok: !!h.ok, id: h.id || '', pesan: h.pesan || '' };
+      });
+      saveHasil();
+      const ok = (data.hasil || []).filter(h => h.ok).length, total = (data.hasil || []).length;
+      const wa = data.wa && !data.wa.terkirim ? ' WhatsApp laporan tidak terkirim.' : '';
+      $('runStatus').textContent = `Zernio: ${ok} dari ${total} postingan terjadwal.`;
+      toast(`${ok} dari ${total} postingan terjadwal di Zernio.${wa}`);
+    } catch (ex) {
+      $('runStatus').textContent = 'Penjadwalan gagal.';
+      toast(ex.message);
+    } finally {
+      state.publishing = false;
+      state.cekFakta = false;
+      renderOutput(); renderOffice();
+    }
+  }
+
+  function formatTime(iso) {
+    const d = new Date(iso);
+    if (isNaN(d)) return String(iso);
+    return d.toLocaleString('id-ID', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  }
+
+  function el(tag, cls, text) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    if (text !== undefined) e.textContent = text;
+    return e;
+  }
+
+  /* ---------- Mulai ---------- */
+  function init() {
+    buildOffice();
+    bindOffice();
+
+    PRESETS.forEach(text => {
+      const c = el('button', 'chip', text);
+      c.type = 'button';
+      c.onclick = () => { $('perintah').value = text; $('perintah').focus(); };
+      $('presets').append(c);
+    });
+
+    $('commandForm').addEventListener('submit', sendCommand);
+    $('perintah').addEventListener('keydown', e => {
+      if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) $('commandForm').requestSubmit();
+    });
+    document.querySelector('.tabs').addEventListener('click', e => {
+      const t = e.target.closest('.tab');
+      if (t) setTab(t.dataset.tab);
+    });
+    document.querySelector('.tabs').addEventListener('keydown', e => {
+      if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+      const ids = Object.keys(ROLES);
+      const next = ids[(ids.indexOf(state.tab) + (e.key === 'ArrowRight' ? 1 : ids.length - 1)) % ids.length];
+      setTab(next);
+      $('tab-' + next).focus();
+    });
+    $('copyOutput').addEventListener('click', () => copyText(partText(state.tab) || '', 'Teks disalin.'));
+    $('authBtn').addEventListener('click', authClick);
+    $('closeLogin').addEventListener('click', () => $('login').close());
+    $('loginForm').addEventListener('submit', login);
+
+    if (state.hasil) state.tim = 'done';
+    checkSession();
+    setTab('analyst');
+    renderOffice();
+  }
+  init();
+})();
+</script>
+</body>
+</html>
