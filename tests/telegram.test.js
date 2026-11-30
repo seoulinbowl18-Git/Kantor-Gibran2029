@@ -33,3 +33,15 @@ test('telegram: daftar chat yang diizinkan wajib diisi', () => {
   assert.equal(tg.chatDiizinkan(123, '99, 123'), true);
   assert.equal(tg.chatDiizinkan(-100, '123'), false);
 });
+
+test('telegram: format waktu longgar ("hari ini", "jam", titik)', () => {
+  assert.deepEqual(tg.bacaJadwal('Hari ini 18.00', NOW), { tanggal: '2026-11-30', jam: '18:00', platforms: ['facebook', 'threads'] });
+  assert.deepEqual(tg.bacaJadwal('besok jam 19:00 WIB', NOW), { tanggal: '2026-12-01', jam: '19:00', platforms: ['facebook', 'threads'] });
+});
+
+test('telegram: pesan PILIH JADWAL membawa caption utuh', () => {
+  const d = { facebook: 'FB\n\n#A', threads: 'TH' };
+  const t = tg.pesanPilihJadwal(d);
+  assert.ok(t.startsWith('PILIH JADWAL'));
+  assert.deepEqual(tg.bacaDraf(t), d);
+});

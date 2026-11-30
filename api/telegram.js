@@ -9,6 +9,8 @@ const tg = require('../lib/telegram');
 const api = (method, body) => fetchJson(`https://api.telegram.org/bot${env('TELEGRAM_BOT_TOKEN')}/${method}`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
 }, 15000);
+const TOMBOL_JADWAL = { reply_markup: { inline_keyboard: [[{ text: '📅 Jadwalkan', callback_data: 'jadwal' }]] } };
+
 // Catat kegagalan kirim (misal token salah) tanpa membocorkan token atau isi pesan.
 async function kirim(chat_id, text, extra = {}) {
   const r = await api('sendMessage', { chat_id, text: String(text).slice(0, 4096), ...extra });
@@ -28,17 +30,17 @@ async function perintahDraf(chatId, args) {
   const a = balasan.analyst;
   const ringkas = [`Laporan #${id}`, a.ringkasan];
   if (a.perlu_dicek.length) ringkas.push('', '⚠️ WAJIB DICEK SEBELUM POSTING:', ...a.perlu_dicek.map(t => '• ' + t));
-  ringkas.push('', 'Balas (reply) salah satu draf di bawah dengan /jadwal <tanggal> <jam> untuk menjadwalkan.');
+  ringkas.push('', 'Tekan "📅 Jadwalkan" di bawah draf yang dipilih, lalu ketik waktunya (contoh: besok 19:00).');
   await kirim(chatId, ringkas.filter(x => x !== undefined).join('\n'));
   for (const [i, post] of balasan.sosmed.posts.entries()) {
-    await kirim(chatId, tg.pesanDraf(post, id, tg.tanggalWib(i + 1)));
+    await kirim(chatId, tg.pesanDraf(post, id, tg.tanggalWib(i + 1)), TOMBOL_JADWAL);
   }
 }
 
 async function perintahJadwal(chatId, args, reply) {
-  if (!reply || !reply.text) return kirim(chatId, 'Balas (reply) pesan draf dengan /jadwal <tanggal> <jam>. Contoh: /jadwal besok 19:00');
+  if (!reply || !reply.text) return kirim(chatId, 'Bot belum tahu draf mana yang dijadwalkan.\nTekan tombol "📅 Jadwalkan" di bawah pesan DRAF, lalu ketik waktunya (contoh: besok 19:00).');
   const j = tg.bacaJadwal(args);
-  if (j.galat) return kirim(chatId, `${j.galat}\nContoh: /jadwal 2026-12-02 19:00, /jadwal besok 19:00 fb`);
+  if (j.galat) return kirim(chatId, `${j.galat}\nContoh: besok 19:00 · hari ini 20:30 · 2026-12-05 08:00 · besok 19:00 fb`);
   const draf = tg.bacaDraf(reply.text);
   const kosong = j.platforms.filter(p => !draf[p]);
   if (kosong.length) return kirim(chatId, `Caption ${kosong.join(' dan ')} kosong di pesan yang dibalas.`);
@@ -57,6 +59,12 @@ async function tombol(q) {
   const chatId = q.message.chat.id;
   const msgId = q.message.message_id;
   const ubah = text => api('editMessageText', { chat_id: chatId, message_id: msgId, text: String(text).slice(0, 4096) });
+  if (q.data === 'jadwal') {
+    await api('answerCallbackQuery', { callback_query_id: q.id });
+    const draf = tg.bacaDraf(q.message.text);
+    // force_reply membuka mode balas otomatis, jadi Koordinator cukup mengetik waktunya.
+    return kirim(chatId, tg.pesanPilihJadwal(draf), { reply_markup: { force_reply: true, input_field_placeholder: 'besok 19:00' } });
+  }
   if (q.data === 'batal') { await api('answerCallbackQuery', { callback_query_id: q.id, text: 'Dibatalkan' }); return ubah('✖ Jadwal dibatalkan.'); }
   if (q.data !== 'ok') return api('answerCallbackQuery', { callback_query_id: q.id });
 
@@ -116,12 +124,17 @@ module.exports = async (req, res) => {
     if (q) { await tombol(q); return selesai(); }
 
     const p = tg.bacaPerintah(msg && msg.text);
-    if (!p) return selesai();
+    const balasPilih = msg && msg.reply_to_message && String(msg.reply_to_message.text || '').startsWith('PILIH JADWAL');
+    if (!p && balasPilih) { await perintahJadwal(chatId, msg.text, msg.reply_to_message); return selesai(); }
+    if (!p) {
+      if (msg && msg.text) await kirim(chatId, 'Ketik /bantuan untuk melihat cara memakai bot. Untuk menjadwalkan, tekan "📅 Jadwalkan" di bawah pesan DRAF.');
+      return selesai();
+    }
     if (p.cmd === 'start' || p.cmd === 'bantuan' || p.cmd === 'help') await kirim(chatId, tg.BANTUAN + `\n\nID chat ini: ${chatId}`);
     else if (p.cmd === 'draf') await perintahDraf(chatId, p.args.slice(0, 1500));
     else if (p.cmd === 'tulis') {
       if (!p.args) await kirim(chatId, 'Tulis teksnya setelah /tulis. Contoh: /tulis Selamat pagi teman-teman...');
-      else await kirim(chatId, 'DRAF MANUAL · balas pesan ini dengan /jadwal <tanggal> <jam>\n\n' + tg.PENANDA.facebook + '\n' + tg.bacaDraf(p.args).facebook + '\n\n' + tg.PENANDA.threads + '\n' + tg.bacaDraf(p.args).threads);
+      else await kirim(chatId, 'DRAF MANUAL · tekan "📅 Jadwalkan" untuk menjadwalkan\n\n' + tg.PENANDA.facebook + '\n' + tg.bacaDraf(p.args).facebook + '\n\n' + tg.PENANDA.threads + '\n' + tg.bacaDraf(p.args).threads);
     } else if (p.cmd === 'jadwal') await perintahJadwal(chatId, p.args, msg.reply_to_message);
     else await kirim(chatId, 'Perintah tidak dikenal. Ketik /bantuan.');
   } catch (err) {
