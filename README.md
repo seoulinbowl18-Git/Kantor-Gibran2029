@@ -69,4 +69,5 @@ Cara pakai:
 - `/tulis <teks>`: pakai teks sendiri sebagai draf.
 - **Balas** pesan draf dengan `/jadwal 2026-12-02 19:00` (atau `besok 19:00`, tambahkan `fb` / `threads` untuk satu platform).
 - Tekan **"Sudah cek fakta — Jadwalkan"** di pesan konfirmasi. Tanpa tombol ini tidak ada yang terjadwal. Setelah itu tombol 📅 di draf terkunci (🔒) supaya draf yang sama tidak terjadwal dua kali.
+- **Banyak akun:** kalau Zernio punya lebih dari satu akun Facebook/Threads, bot menampilkan **PILIH AKUN** (centang ✅/⬜). Akun pertama per platform memakai draf asli, akun lain mendapat versi yang disesuaikan dengan nama/fokus halamannya (tanpa fakta baru). Setiap versi punya pesan konfirmasi sendiri dan wajib dicek sebelum ✅. Semua halaman harus halaman pendukung yang nyata dan berlabel "bukan akun resmi".
 - `/antrean`: daftar postingan terjadwal yang belum tayang dari Zernio, dengan tanda ⚠️ DOBEL untuk isi yang sama di platform yang sama.

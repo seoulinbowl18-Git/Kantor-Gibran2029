@@ -1,8 +1,8 @@
 'use strict';
 // Webhook bot Telegram untuk Koordinator: /draf, /tulis, /jadwal (balas draf), lalu tombol konfirmasi cek fakta.
 const { safeEqual, configProblem } = require('./_lib');
-const { env, fetchJson, gemini, zernio, idLaporan, akunZernio } = require('../lib/util');
-const { buatPermintaan, teksGemini, rapikanLaporan } = require('../lib/marketing');
+const { env, fetchJson, gemini, zernio, idLaporan, akunZernio, daftarAkun } = require('../lib/util');
+const { buatPermintaan, teksGemini, rapikanLaporan, buatPermintaanVersi, bacaVersi } = require('../lib/marketing');
 const { siapkanPost, hasilZernio, ringkasJadwal } = require('../lib/jadwal');
 const tg = require('../lib/telegram');
 
@@ -56,6 +56,17 @@ async function perintahJadwal(chatId, args, reply) {
   if (j.platforms.includes('threads') && draf.threads.length > 500) return kirim(chatId, 'Teks Threads melebihi 500 karakter. Pendekkan lalu kirim ulang dengan /tulis, atau jadwalkan "fb" saja.');
   // Draf asal: dari PILIH JADWAL, atau pesan DRAF yang langsung dibalas dengan /jadwal (cara lama).
   const drafId = tg.bacaDrafId(reply.text) || (/^DRAF/.test(reply.text) ? reply.message_id : 0);
+  // Lebih dari satu akun di platform yang dipilih: tampilkan pilihan akun dulu.
+  if (env('ZERNIO_API_KEY')) {
+    const { akun } = await daftarAkun(j.platforms);
+    const perPlatform = j.platforms.map(p => akun.filter(a => a.platform === p).length);
+    if (perPlatform.some(n => n > 1)) {
+      const pilihan = akun.slice(0, 12).map(a => ({ ...a, on: akun.find(x => x.platform === a.platform) === a }));
+      const teksPilih = tg.pesanPilihAkun(j, draf, drafId);
+      if (teksPilih.length > 4096) return kirim(chatId, 'Draf terlalu panjang untuk satu pesan Telegram. Pendekkan caption.');
+      return kirim(chatId, teksPilih, { reply_markup: tg.keyboardAkun(pilihan) });
+    }
+  }
   const teks = tg.pesanKonfirmasi(j, draf, drafId);
   if (teks.length > 4096) return kirim(chatId, 'Draf terlalu panjang untuk satu pesan Telegram. Pendekkan caption.');
   return kirim(chatId, teks, {
@@ -80,10 +91,61 @@ async function perintahAntrean(chatId) {
   return kirim(chatId, teks);
 }
 
+const KONFIRMASI_MARKUP = { inline_keyboard: [[
+  { text: '✅ Sudah cek fakta — Jadwalkan', callback_data: 'ok' },
+  { text: '✖ Batal', callback_data: 'batal' }
+]] };
+
+// "Lanjut" di PILIH AKUN: akun pertama tiap platform memakai draf asli, akun lain mendapat versi yang disesuaikan.
+// Setiap akun mendapat pesan KONFIRMASI sendiri, jadi setiap versi dibaca dan dicek manusia sebelum terjadwal.
+async function lanjutAkun(q) {
+  const chatId = q.message.chat.id;
+  const teks = q.message.text || '';
+  const pilih = tg.bacaKeyboardAkun(q.message.reply_markup).filter(a => a.on);
+  if (!pilih.length) return api('answerCallbackQuery', { callback_query_id: q.id, text: 'Centang minimal satu akun.', show_alert: true });
+  const w = /Waktu: (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2}) WIB/.exec(teks);
+  if (!w) return api('answerCallbackQuery', { callback_query_id: q.id, text: 'Pesan tidak terbaca. Ulangi dari 📅.' });
+  const draf = tg.bacaDraf(teks);
+  const drafId = tg.bacaDrafId(teks);
+  await api('answerCallbackQuery', { callback_query_id: q.id, text: 'Menyiapkan konfirmasi per akun...' });
+  await api('editMessageReplyMarkup', { chat_id: chatId, message_id: q.message.message_id, reply_markup: { inline_keyboard: [] } });
+
+  const pertama = {};
+  const target = [];
+  pilih.forEach((a, i) => {
+    if (!pertama[a.platform]) pertama[a.platform] = a.id;
+    else target.push({ key: 'a' + i, platform: a.platform, nama: a.nama, id: a.id });
+  });
+  let versi = {};
+  if (target.length) {
+    await kirim(chatId, `✍️ Menyesuaikan tulisan untuk ${target.length} akun tambahan (±30 detik)...`);
+    const r = await gemini(env('GEMINI_MODEL'), buatPermintaanVersi(draf, target));
+    if (!r.ok) console.error(`[telegram] versi per akun gagal: ${r.pesan}`);
+    versi = r.ok ? bacaVersi(teksGemini(r.data), target) : {};
+  }
+  let terkirim = 0;
+  for (const a of pilih) {
+    const t = target.find(x => x.id === a.id);
+    const isi = t ? versi[t.key] : draf[a.platform];
+    if (!isi) { await kirim(chatId, `⚠️ Versi untuk ${tg.NAMA[a.platform]} · ${a.nama} gagal dibuat. Coba lagi dari 📅, atau jadwalkan akun itu dengan /tulis.`); continue; }
+    const d = { facebook: a.platform === 'facebook' ? isi : '', threads: a.platform === 'threads' ? isi : '' };
+    const pesan = tg.pesanKonfirmasi({ tanggal: w[1], jam: w[2], platforms: [a.platform] }, d, drafId, a);
+    await kirim(chatId, pesan.slice(0, 4096), { reply_markup: KONFIRMASI_MARKUP });
+    terkirim++;
+  }
+  if (terkirim) await kirim(chatId, `Cek setiap versi di atas, lalu tekan ✅ satu per satu untuk akun yang mau dijadwalkan.`);
+}
+
 async function tombol(q) {
   const chatId = q.message.chat.id;
   const msgId = q.message.message_id;
   const ubah = text => api('editMessageText', { chat_id: chatId, message_id: msgId, text: String(text).slice(0, 4096) });
+  if (String(q.data).startsWith('t:')) {
+    const daftar = tg.bacaKeyboardAkun(q.message.reply_markup).map(a => (a.id === q.data.slice(2) ? { ...a, on: !a.on } : a));
+    await api('answerCallbackQuery', { callback_query_id: q.id });
+    return api('editMessageReplyMarkup', { chat_id: chatId, message_id: msgId, reply_markup: tg.keyboardAkun(daftar) });
+  }
+  if (q.data === 'lanjut') return lanjutAkun(q);
   if (q.data === 'jadwal') {
     await api('answerCallbackQuery', { callback_query_id: q.id });
     const draf = tg.bacaDraf(q.message.text);
@@ -101,6 +163,8 @@ async function tombol(q) {
   }
   if (q.data === 'batal') {
     await api('answerCallbackQuery', { callback_query_id: q.id, text: 'Dibatalkan' });
+    // Konfirmasi per akun: hanya batalkan akun ini, draf tetap seperti adanya.
+    if (/\nAkun: /.test(q.message.text || '')) return ubah('✖ Jadwal untuk akun ini dibatalkan.');
     await ubahTombolDraf(chatId, tg.bacaDrafId(q.message.text), MARKUP_DRAF.siap);
     return ubah('✖ Jadwal dibatalkan. Tombol 📅 di draf sudah aktif lagi.');
   }
@@ -118,7 +182,8 @@ async function tombol(q) {
     hari: 1, tanggal: k.tanggal, jam: k.jam, platforms: k.platforms,
     captionFacebook: k.draf.facebook.slice(0, 5000), captionThreads: k.draf.threads.slice(0, 500), utas: [], mediaUrl: ''
   };
-  const { akun, pesan } = await akunZernio(k.platforms);
+  // Konfirmasi per akun membawa ID akunnya sendiri; konfirmasi biasa memakai akun pertama per platform.
+  const { akun, pesan } = k.akun ? { akun: { [k.akun.platform]: k.akun.id }, pesan: '' } : await akunZernio(k.platforms);
   if (pesan) console.error(`[telegram #${id}] ${pesan}`);
   const { siap, ditolak } = siapkanPost([post], akun);
   const hasil = [];

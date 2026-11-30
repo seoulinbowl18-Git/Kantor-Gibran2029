@@ -96,3 +96,15 @@ test('akun Zernio: diambil otomatis dari /v1/accounts, env menang', async () => 
     delete process.env.ZERNIO_FACEBOOK_ID;
   }
 });
+
+test('versi per akun: prompt melarang fakta baru dan hasil disaring per target', () => {
+  const { buatPermintaanVersi, bacaVersi } = require('../lib/marketing');
+  const target = [{ key: 'a1', platform: 'threads', nama: 'Relawan Solo' }];
+  const req = buatPermintaanVersi({ facebook: 'FB', threads: 'TH' }, target);
+  assert.match(req.systemInstruction.parts[0].text, /JANGAN menambah fakta/);
+  assert.match(req.systemInstruction.parts[0].text, /JANGAN berpura-pura menjadi warga biasa/);
+  const v = bacaVersi(JSON.stringify({ versi: [{ key: 'a1', teks: 'x'.repeat(600) }, { key: 'zz', teks: 'abaikan' }] }), target);
+  assert.deepEqual(Object.keys(v), ['a1']);
+  assert.equal(v.a1.length, 500);
+  assert.deepEqual(bacaVersi('bukan json', target), {});
+});
