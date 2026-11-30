@@ -108,3 +108,19 @@ test('versi per akun: prompt melarang fakta baru dan hasil disaring per target',
   assert.equal(v.a1.length, 500);
   assert.deepEqual(bacaVersi('bukan json', target), {});
 });
+
+test('video: prompt Flow dilarang menampilkan orang nyata dan selalu diberi batasan', () => {
+  const { SYSTEM_VIDEO, buatPermintaanVideo, rapikanVideo } = require('../lib/marketing');
+  assert.match(SYSTEM_VIDEO, /TIDAK BOLEH menampilkan Gibran/);
+  assert.equal(buatPermintaanVideo('taman').generationConfig.responseMimeType, 'application/json');
+  const v = rapikanVideo(JSON.stringify({ judul: 'J', adegan: [
+    { no: 1, prompt_flow: 'Golden hour park in Solo, slow dolly' },
+    { no: 2, prompt_flow: 'Market stalls, hands only, no recognizable faces, no text, no logos.' },
+    { no: 3, prompt_flow: '' }
+  ], caption: 'C', hashtag: ['Taman'] }));
+  assert.equal(v.adegan.length, 2);
+  assert.ok(v.adegan.every(a => a.prompt.endsWith('no recognizable faces, no text, no logos.')));
+  assert.equal(v.adegan[1].prompt.match(/no recognizable faces/g).length, 1);
+  assert.deepEqual(v.hashtag, ['#Taman']);
+  assert.equal(rapikanVideo('bukan json'), null);
+});
