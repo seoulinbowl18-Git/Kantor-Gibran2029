@@ -33,6 +33,7 @@ Browser ──(login, cookie HttpOnly)──▶ Vercel /api ──▶ Gemini (dr
 | `api/marketing.js` + `lib/marketing.js` | Tim Relawan Digital (Gemini) dan laporan WA |
 | `api/publish.js` + `lib/jadwal.js` | Jadwal ke Facebook dan Threads (satu postingan atau utas `threadItems`) lewat Zernio |
 | `api/upload.js` | Unggah foto sendiri ke penyimpanan Zernio |
+| `api/telegram.js` + `lib/telegram.js` | Bot Telegram Koordinator: `/draf`, `/tulis`, `/jadwal` + tombol konfirmasi cek fakta |
 | `lib/util.js` | Helper Gemini, Fonnte, Zernio (akun diambil otomatis dari `/v1/accounts`) |
 | `tests/` | Tes otomatis: `npm test` |
 
@@ -49,8 +50,22 @@ Browser ──(login, cookie HttpOnly)──▶ Vercel /api ──▶ Gemini (dr
 | `FONNTE_TOKEN` | Token Fonnte (opsional, untuk laporan WA) |
 | `WA_MANAGER` | Nomor WA Koordinator format 62 (opsional) |
 
+Bot Telegram (opsional): `TELEGRAM_BOT_TOKEN`, `TELEGRAM_WEBHOOK_SECRET` (acak, beda dari kantor lain), `TELEGRAM_ALLOWED_CHAT_IDS` (ID chat Koordinator, pisahkan koma).
+
 Opsional: `ZERNIO_FACEBOOK_ID`, `ZERNIO_THREADS_ID` (kalau kosong, akun pertama per platform diambil otomatis dari Zernio), `GEMINI_MODEL`, `DASHBOARD_URL`.
 
 3. **Redeploy** setelah mengisi env.
 
 Akun saat ini: Threads **solovseveryone** dan Halaman Facebook **Gibran For 2029**.
+
+## Bot Telegram
+1. Isi tiga env Telegram di atas, lalu **Redeploy**.
+2. Pasang webhook sekali dengan membuka URL ini di browser (ganti `<TOKEN>` dan `<SECRET>`):
+   `https://api.telegram.org/bot<TOKEN>/setWebhook?url=https://kantor-gibran2029.vercel.app/api/telegram&secret_token=<SECRET>&allowed_updates=["message","callback_query"]`
+3. Kirim `/start` ke bot. Kalau chat belum diizinkan, bot membalas ID chat; masukkan ke `TELEGRAM_ALLOWED_CHAT_IDS` lalu Redeploy.
+
+Cara pakai:
+- `/draf <perintah>`: Tim Relawan Digital membuat draf + daftar "Wajib dicek".
+- `/tulis <teks>`: pakai teks sendiri sebagai draf.
+- **Balas** pesan draf dengan `/jadwal 2026-12-02 19:00` (atau `besok 19:00`, tambahkan `fb` / `threads` untuk satu platform).
+- Tekan **"Sudah cek fakta — Jadwalkan"** di pesan konfirmasi. Tanpa tombol ini tidak ada yang terjadwal.

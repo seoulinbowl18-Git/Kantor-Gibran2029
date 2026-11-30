@@ -8,6 +8,9 @@
     },
     "api/upload.js": {
       "maxDuration": 60
+    },
+    "api/telegram.js": {
+      "maxDuration": 60
     }
   },
   "headers": [
