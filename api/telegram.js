@@ -2,7 +2,7 @@
 // Webhook bot Telegram untuk Koordinator: /draf, /tulis, /jadwal (balas draf), lalu tombol konfirmasi cek fakta.
 const { safeEqual, configProblem } = require('./_lib');
 const { env, fetchJson, gemini, zernio, idLaporan, akunZernio, daftarAkun } = require('../lib/util');
-const { buatPermintaan, teksGemini, rapikanLaporan, buatPermintaanVersi, bacaVersi } = require('../lib/marketing');
+const { buatPermintaan, teksGemini, rapikanLaporan, buatPermintaanVersi, bacaVersi, buatPermintaanVideo, rapikanVideo } = require('../lib/marketing');
 const { siapkanPost, hasilZernio, ringkasJadwal } = require('../lib/jadwal');
 const tg = require('../lib/telegram');
 
@@ -75,6 +75,25 @@ async function perintahJadwal(chatId, args, reply) {
       { text: '✖ Batal', callback_data: 'batal' }
     ]] }
   });
+}
+
+// /video: rencana video untuk dibuat manual di Google Flow. Setiap prompt dikirim sebagai pesan terpisah supaya mudah disalin.
+async function perintahVideo(chatId, ide) {
+  if (!env('GEMINI_API_KEY')) return kirim(chatId, 'GEMINI_API_KEY belum diisi di Vercel.');
+  await kirim(chatId, '🎬 Menyusun rencana video dan prompt Google Flow (±30 detik)...');
+  const r = await gemini(env('GEMINI_MODEL'), buatPermintaanVideo(ide));
+  if (!r.ok) console.error(`[telegram] /video Gemini ${r.pesan}`);
+  const v = r.ok ? rapikanVideo(teksGemini(r.data)) : null;
+  if (!v) return kirim(chatId, '❌ Rencana video gagal dibuat. Coba lagi dengan ide yang lebih spesifik, misal: /video suasana taman kota sore hari');
+
+  const kepala = [`🎬 ${v.judul || 'Rencana video'}${v.durasi ? ` (±${v.durasi} detik)` : ''}`, ''];
+  v.adegan.forEach(a => kepala.push(`Adegan ${a.no}${a.detik ? ` (${a.detik} dtk)` : ''}`, `  Teks layar: ${a.teks_layar || '-'}`, `  Voiceover: ${a.voiceover || '-'}`));
+  if (v.perlu_dicek.length) kepala.push('', '⚠️ WAJIB DICEK:', ...v.perlu_dicek.map(t => '• ' + t));
+  kepala.push('', 'Cara pakai: salin setiap PROMPT FLOW di bawah ke Google Flow (1 prompt = 1 klip), gabungkan klipnya, tambahkan teks layar dan voiceover, lalu unggah lewat Business Suite atau TikTok Studio.',
+    '', '⚠️ Wajib beri label "Dibuat dengan AI" saat mengunggah. Jangan ubah prompt untuk menampilkan Gibran atau orang nyata.');
+  await kirim(chatId, kepala.join('\n'));
+  for (const a of v.adegan) await kirim(chatId, `PROMPT FLOW · Adegan ${a.no}\n\n${a.prompt}`);
+  return kirim(chatId, ['CAPTION (salin untuk unggahan)', '', v.caption, '', v.hashtag.join(' '), '', '#DibuatDenganAI'].join('\n'));
 }
 
 async function perintahAntrean(chatId) {
@@ -238,6 +257,7 @@ module.exports = async (req, res) => {
     }
     if (p.cmd === 'start' || p.cmd === 'bantuan' || p.cmd === 'help') await kirim(chatId, tg.BANTUAN + `\n\nID chat ini: ${chatId}`);
     else if (p.cmd === 'antrean' || p.cmd === 'antrian') await perintahAntrean(chatId);
+    else if (p.cmd === 'video') await perintahVideo(chatId, p.args.slice(0, 500));
     else if (p.cmd === 'draf') await perintahDraf(chatId, p.args.slice(0, 1500));
     else if (p.cmd === 'tulis') {
       if (!p.args) await kirim(chatId, 'Tulis teksnya setelah /tulis. Contoh: /tulis Selamat pagi teman-teman...');
