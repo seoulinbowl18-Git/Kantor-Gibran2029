@@ -9,7 +9,12 @@ const tg = require('../lib/telegram');
 const api = (method, body) => fetchJson(`https://api.telegram.org/bot${env('TELEGRAM_BOT_TOKEN')}/${method}`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
 }, 15000);
-const kirim = (chat_id, text, extra = {}) => api('sendMessage', { chat_id, text: String(text).slice(0, 4096), ...extra });
+// Catat kegagalan kirim (misal token salah) tanpa membocorkan token atau isi pesan.
+async function kirim(chat_id, text, extra = {}) {
+  const r = await api('sendMessage', { chat_id, text: String(text).slice(0, 4096), ...extra });
+  if (!r.ok) console.error(`[telegram] sendMessage gagal ke chat ${chat_id}: ${r.pesan}`);
+  return r;
+}
 
 async function perintahDraf(chatId, args) {
   if (!env('GEMINI_API_KEY')) return kirim(chatId, 'GEMINI_API_KEY belum diisi di Vercel.');
@@ -85,18 +90,24 @@ module.exports = async (req, res) => {
   const selesai = () => res.status(200).json({ ok: true });
   if (req.method !== 'POST') { res.setHeader('Allow', 'POST'); return res.status(405).json({ error: 'Metode tidak diizinkan.' }); }
   const config = configProblem(['TELEGRAM_BOT_TOKEN', 'TELEGRAM_WEBHOOK_SECRET']);
-  if (config) return res.status(500).json({ error: config });
+  if (config) { console.error('[telegram] ' + config); return res.status(500).json({ error: config }); }
   // Telegram mengirim secret_token (dari setWebhook) di header ini. Tanpa itu, tolak.
-  if (!safeEqual(req.headers['x-telegram-bot-api-secret-token'] || '', env('TELEGRAM_WEBHOOK_SECRET'))) return res.status(401).json({ error: 'Tidak diizinkan.' });
+  if (!safeEqual(req.headers['x-telegram-bot-api-secret-token'] || '', env('TELEGRAM_WEBHOOK_SECRET'))) {
+    console.warn('[telegram] ditolak: secret webhook tidak cocok dengan TELEGRAM_WEBHOOK_SECRET');
+    return res.status(401).json({ error: 'Tidak diizinkan.' });
+  }
 
   const update = req.body || {};
   const q = update.callback_query;
   const msg = update.message;
   const chatId = q ? q.message && q.message.chat.id : msg && msg.chat.id;
   if (!chatId) return selesai();
+  const jenis = q ? 'tombol ' + q.data : (tg.bacaPerintah(msg && msg.text) || {}).cmd || 'pesan biasa';
+  const izin = tg.chatDiizinkan(chatId, env('TELEGRAM_ALLOWED_CHAT_IDS'));
+  console.log(`[telegram] update dari chat ${chatId}: ${jenis} (${izin ? 'diizinkan' : 'BELUM diizinkan'})`);
 
   try {
-    if (!tg.chatDiizinkan(chatId, env('TELEGRAM_ALLOWED_CHAT_IDS'))) {
+    if (!izin) {
       // Hanya beri tahu ID chat supaya Koordinator bisa mendaftarkannya. Tidak ada aksi lain.
       if (msg && tg.bacaPerintah(msg.text)) await kirim(chatId, `Chat ini belum diizinkan.\nID chat: ${chatId}\nMinta Koordinator menambahkannya ke TELEGRAM_ALLOWED_CHAT_IDS di Vercel, lalu Redeploy.`);
       if (q) await api('answerCallbackQuery', { callback_query_id: q.id, text: 'Chat ini belum diizinkan.' });
