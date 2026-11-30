@@ -11,6 +11,15 @@ const api = (method, body) => fetchJson(`https://api.telegram.org/bot${env('TELE
 }, 15000);
 const TOMBOL_JADWAL = { reply_markup: { inline_keyboard: [[{ text: '📅 Jadwalkan', callback_data: 'jadwal' }]] } };
 
+// Status tombol di pesan DRAF: siap -> menunggu (📅 ditekan) -> terjadwal (terkunci).
+const MARKUP_DRAF = {
+  siap: TOMBOL_JADWAL.reply_markup,
+  menunggu: { inline_keyboard: [[{ text: '⏳ Menunggu jadwal · tekan untuk buka lagi', callback_data: 'buka' }]] },
+  terjadwal: label => ({ inline_keyboard: [[{ text: `🔒 Terjadwal ${label}`, callback_data: 'info' }]] })
+};
+const ubahTombolDraf = (chat_id, message_id, reply_markup) =>
+  message_id ? api('editMessageReplyMarkup', { chat_id, message_id, reply_markup }) : null;
+
 // Catat kegagalan kirim (misal token salah) tanpa membocorkan token atau isi pesan.
 async function kirim(chat_id, text, extra = {}) {
   const r = await api('sendMessage', { chat_id, text: String(text).slice(0, 4096), ...extra });
@@ -45,7 +54,9 @@ async function perintahJadwal(chatId, args, reply) {
   const kosong = j.platforms.filter(p => !draf[p]);
   if (kosong.length) return kirim(chatId, `Caption ${kosong.join(' dan ')} kosong di pesan yang dibalas.`);
   if (j.platforms.includes('threads') && draf.threads.length > 500) return kirim(chatId, 'Teks Threads melebihi 500 karakter. Pendekkan lalu kirim ulang dengan /tulis, atau jadwalkan "fb" saja.');
-  const teks = tg.pesanKonfirmasi(j, draf);
+  // Draf asal: dari PILIH JADWAL, atau pesan DRAF yang langsung dibalas dengan /jadwal (cara lama).
+  const drafId = tg.bacaDrafId(reply.text) || (/^DRAF/.test(reply.text) ? reply.message_id : 0);
+  const teks = tg.pesanKonfirmasi(j, draf, drafId);
   if (teks.length > 4096) return kirim(chatId, 'Draf terlalu panjang untuk satu pesan Telegram. Pendekkan caption.');
   return kirim(chatId, teks, {
     reply_markup: { inline_keyboard: [[
@@ -55,6 +66,20 @@ async function perintahJadwal(chatId, args, reply) {
   });
 }
 
+async function perintahAntrean(chatId) {
+  if (!env('ZERNIO_API_KEY')) return kirim(chatId, 'ZERNIO_API_KEY belum diisi di Vercel.');
+  // Urut jadwal terbaru dulu supaya postingan yang akan datang ada di halaman pertama.
+  let r = await zernio('/v1/posts?sortBy=scheduled-desc', { method: 'GET' });
+  if (r.status === 400) r = await zernio('/v1/posts', { method: 'GET' });
+  if (!r.ok) {
+    console.error(`[telegram] antrean Zernio gagal: ${r.pesan}`);
+    return kirim(chatId, `❌ Antrean Zernio tidak bisa diambil (${r.pesan.slice(0, 120)}). Cek langsung di dashboard Zernio → Posts.`);
+  }
+  const { teks, jumlah, dobel } = tg.ringkasAntrean(r.data);
+  console.log(`[telegram] antrean: ${jumlah} terjadwal, ${dobel} dobel`);
+  return kirim(chatId, teks);
+}
+
 async function tombol(q) {
   const chatId = q.message.chat.id;
   const msgId = q.message.message_id;
@@ -62,10 +87,23 @@ async function tombol(q) {
   if (q.data === 'jadwal') {
     await api('answerCallbackQuery', { callback_query_id: q.id });
     const draf = tg.bacaDraf(q.message.text);
+    // Kunci sementara supaya satu draf tidak membuka beberapa proses jadwal sekaligus.
+    await ubahTombolDraf(chatId, msgId, MARKUP_DRAF.menunggu);
     // force_reply membuka mode balas otomatis, jadi Koordinator cukup mengetik waktunya.
-    return kirim(chatId, tg.pesanPilihJadwal(draf), { reply_markup: { force_reply: true, input_field_placeholder: 'besok 19:00' } });
+    return kirim(chatId, tg.pesanPilihJadwal(draf, msgId), { reply_markup: { force_reply: true, input_field_placeholder: 'besok 19:00' } });
   }
-  if (q.data === 'batal') { await api('answerCallbackQuery', { callback_query_id: q.id, text: 'Dibatalkan' }); return ubah('✖ Jadwal dibatalkan.'); }
+  if (q.data === 'buka') {
+    await api('answerCallbackQuery', { callback_query_id: q.id, text: 'Tombol Jadwalkan dibuka lagi.' });
+    return ubahTombolDraf(chatId, msgId, MARKUP_DRAF.siap);
+  }
+  if (q.data === 'info') {
+    return api('answerCallbackQuery', { callback_query_id: q.id, text: 'Draf ini sudah terjadwal. Cek /antrean. Untuk mengubah, edit atau hapus di dashboard Zernio.', show_alert: true });
+  }
+  if (q.data === 'batal') {
+    await api('answerCallbackQuery', { callback_query_id: q.id, text: 'Dibatalkan' });
+    await ubahTombolDraf(chatId, tg.bacaDrafId(q.message.text), MARKUP_DRAF.siap);
+    return ubah('✖ Jadwal dibatalkan. Tombol 📅 di draf sudah aktif lagi.');
+  }
   if (q.data !== 'ok') return api('answerCallbackQuery', { callback_query_id: q.id });
 
   const k = tg.bacaKonfirmasi(q.message.text);
@@ -90,6 +128,9 @@ async function tombol(q) {
     hasil.push(hasilZernio(item, r));
   }
   const { waText } = ringkasJadwal({ hasil, ditolak, id });
+  // Kunci draf asal kalau ada yang berhasil; kalau semua gagal, buka lagi supaya bisa dicoba ulang.
+  const berhasil = hasil.some(h => h.ok);
+  await ubahTombolDraf(chatId, k.drafId, berhasil ? MARKUP_DRAF.terjadwal(`${k.tanggal} ${k.jam}`) : MARKUP_DRAF.siap);
   const dari = q.from && (q.from.username ? '@' + q.from.username : q.from.first_name);
   return kirim(chatId, waText.replace(/\*/g, '') + (dari ? `\nDikonfirmasi oleh: ${dari}` : ''), { reply_to_message_id: msgId });
 }
@@ -131,10 +172,11 @@ module.exports = async (req, res) => {
       return selesai();
     }
     if (p.cmd === 'start' || p.cmd === 'bantuan' || p.cmd === 'help') await kirim(chatId, tg.BANTUAN + `\n\nID chat ini: ${chatId}`);
+    else if (p.cmd === 'antrean' || p.cmd === 'antrian') await perintahAntrean(chatId);
     else if (p.cmd === 'draf') await perintahDraf(chatId, p.args.slice(0, 1500));
     else if (p.cmd === 'tulis') {
       if (!p.args) await kirim(chatId, 'Tulis teksnya setelah /tulis. Contoh: /tulis Selamat pagi teman-teman...');
-      else await kirim(chatId, 'DRAF MANUAL · tekan "📅 Jadwalkan" untuk menjadwalkan\n\n' + tg.PENANDA.facebook + '\n' + tg.bacaDraf(p.args).facebook + '\n\n' + tg.PENANDA.threads + '\n' + tg.bacaDraf(p.args).threads);
+      else await kirim(chatId, 'DRAF MANUAL · tekan "📅 Jadwalkan" untuk menjadwalkan\n\n' + tg.PENANDA.facebook + '\n' + tg.bacaDraf(p.args).facebook + '\n\n' + tg.PENANDA.threads + '\n' + tg.bacaDraf(p.args).threads, TOMBOL_JADWAL);
     } else if (p.cmd === 'jadwal') await perintahJadwal(chatId, p.args, msg.reply_to_message);
     else await kirim(chatId, 'Perintah tidak dikenal. Ketik /bantuan.');
   } catch (err) {
