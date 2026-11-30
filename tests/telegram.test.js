@@ -23,7 +23,7 @@ test('telegram: draf -> konfirmasi -> dibaca ulang utuh', () => {
   const d = tg.bacaDraf(draf);
   assert.deepEqual(d, { facebook: 'Halo FB\n\n#A', threads: 'Halo TH' });
   const k = tg.bacaKonfirmasi(tg.pesanKonfirmasi({ tanggal: '2026-12-01', jam: '19:00', platforms: ['threads'] }, d));
-  assert.deepEqual(k, { tanggal: '2026-12-01', jam: '19:00', platforms: ['threads'], draf: { facebook: '', threads: 'Halo TH' } });
+  assert.deepEqual(k, { tanggal: '2026-12-01', jam: '19:00', platforms: ['threads'], draf: { facebook: '', threads: 'Halo TH' }, drafId: 0 });
   assert.equal(tg.bacaKonfirmasi('teks biasa'), null);
   assert.deepEqual(tg.bacaDraf('teks sendiri'), { facebook: 'teks sendiri', threads: 'teks sendiri' });
 });
@@ -44,4 +44,27 @@ test('telegram: pesan PILIH JADWAL membawa caption utuh', () => {
   const t = tg.pesanPilihJadwal(d);
   assert.ok(t.startsWith('PILIH JADWAL'));
   assert.deepEqual(tg.bacaDraf(t), d);
+});
+
+test('telegram: ID draf ikut dari PILIH JADWAL ke KONFIRMASI', () => {
+  const d = { facebook: 'FB', threads: 'TH' };
+  assert.equal(tg.bacaDrafId(tg.pesanPilihJadwal(d, 77)), 77);
+  const k = tg.bacaKonfirmasi(tg.pesanKonfirmasi({ tanggal: '2026-12-01', jam: '19:00', platforms: ['facebook'] }, d, 77));
+  assert.equal(k.drafId, 77);
+  assert.equal(tg.bacaDrafId('DRAF Hari 1 tanpa id'), 0);
+});
+
+test('telegram: antrean hanya jadwal mendatang, urut, dan tandai dobel', () => {
+  const data = { posts: [
+    { _id: 'a', content: 'Sama', status: 'scheduled', scheduledFor: '2026-12-01T00:15:00', platforms: [{ platform: 'facebook' }] },
+    { _id: 'b', content: 'Sama', status: 'scheduled', scheduledFor: '2026-12-01T00:00:00', platforms: [{ platform: 'facebook' }] },
+    { _id: 'c', content: 'Beda', status: 'scheduled', scheduledFor: '2026-12-01T07:00:00Z', platforms: [{ platform: 'threads' }] },
+    { _id: 'd', content: 'Lama', status: 'published', scheduledFor: '2026-11-30T03:00:00Z', platforms: [{ platform: 'facebook' }] }
+  ] };
+  const r = tg.ringkasAntrean(data, NOW);
+  assert.equal(r.jumlah, 3);
+  assert.equal(r.dobel, 2);
+  assert.ok(r.teks.indexOf('00.00') < r.teks.indexOf('00.15'));
+  assert.ok(!r.teks.includes('Lama'));
+  assert.match(tg.ringkasAntrean([], NOW).teks, /kosong/);
 });
