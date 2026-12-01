@@ -1,0 +1,25 @@
+NASKAH NARASI — Video "Wapres Pengganti" (22 detik)
+File video: wapres-pengganti-uud1945-musik.mp4 (sudah ada musik latar pelan)
+Gaya: pria dewasa, narator berita, tegas, profesional, tempo sedang-cepat.
+
+[00.4 – 04.3]  Kursi Wakil Presiden kini kosong. Lalu, bagaimana penggantinya dipilih?
+[04.6 – 08.3]  Aturannya jelas, tertuang dalam Undang-Undang Dasar 1945, Pasal 8 ayat 2.
+[08.6 – 15.3]  Presiden mengusulkan dua calon. MPR bersidang paling lambat enam puluh hari,
+               lalu memilih satu di antaranya, untuk menjabat hingga 2029.
+[15.6 – 18.8]  Kawal prosesnya dengan informasi resmi, bukan hoaks.
+[19.2 – 21.6]  Gibran For 2029. Halaman pendukung relawan.
+
+CARA PAKAI DI CAPCUT (HP)
+1. Buka CapCut > Proyek baru > pilih wapres-pengganti-uud1945-musik.mp4.
+2. Ketuk Teks > Tambah teks > tempel kalimat pertama > Teks ke ucapan (Text to speech).
+3. Pilih suara pria berbahasa Indonesia (gaya narator/berita), lalu Terapkan.
+4. Geser klip suara ke detik sesuai naskah. Ulangi untuk setiap kalimat.
+   Kalau suara lebih panjang dari slotnya, ketuk klip suara > Kecepatan > 1,1x.
+5. Hapus lapisan teks tambahan (teks sudah ada di video) atau sembunyikan.
+6. Atur volume: suara 100, musik video 30 (Volume pada klip video).
+7. Ekspor 1080p, 30 fps.
+
+ATAU REKAM SENDIRI: baca naskah dengan nada tegas ala pembaca berita,
+rekam di ruangan tenang, lalu tempel rekaman di CapCut seperti langkah 4.
+
+CATATAN: kalau MPR sudah memilih Wapres baru, kalimat "kini kosong" tidak tepat lagi.
