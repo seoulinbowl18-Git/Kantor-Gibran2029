@@ -59,8 +59,25 @@ function cekUtas(utas) {
   return '';
 }
 
+// Draf manual dari teks sendiri. Teks > 500 karakter: hanya Facebook (Threads dilewati, sarankan /utas).
+function buatDrafManual(chatId, teks) {
+  const isi = String(teks || '').trim();
+  if (isi.length > 500) {
+    return kirim(chatId, 'DRAF MANUAL · hanya Facebook (teks > 500 karakter, terlalu panjang untuk Threads; pakai /utas untuk Threads)\n\n'
+      + tg.PENANDA.facebook + '\n' + isi, TOMBOL_JADWAL);
+  }
+  return kirim(chatId, 'DRAF MANUAL · tekan "📅 Jadwalkan" untuk menjadwalkan\n\n' + tg.PENANDA.facebook + '\n' + isi + '\n\n' + tg.PENANDA.threads + '\n' + isi, TOMBOL_JADWAL);
+}
+
+// /tulis atau /utas tanpa teks: minta teks lewat balasan (force_reply) supaya pesan berikutnya tidak "tersesat".
+const MINTA_TEKS = {
+  tulis: 'TULIS DRAF\nKirim teks postingan sebagai balasan pesan ini (boleh beberapa paragraf).',
+  utas: 'TULIS UTAS\nKirim isi utas sebagai balasan pesan ini. Pisahkan tiap bagian dengan baris kosong (2-10 bagian, maks. 500 karakter per bagian).'
+};
+const mintaTeks = (chatId, jenis) => kirim(chatId, MINTA_TEKS[jenis], { reply_markup: { force_reply: true, input_field_placeholder: 'Tulis di sini...' } });
+
 async function perintahUtas(chatId, args) {
-  if (!args) return kirim(chatId, 'Tulis utasnya setelah /utas. Pisahkan tiap bagian dengan baris kosong, contoh:\n\n/utas Bagian pertama...\n\nBagian kedua...\n\nBagian ketiga...');
+  if (!args) return mintaTeks(chatId, 'utas');
   const utas = tg.pecahUtas(args);
   const galat = cekUtas(utas);
   if (galat) return kirim(chatId, galat);
@@ -83,6 +100,8 @@ async function perintahJadwal(chatId, args, reply) {
     if (teksUtas.length > 4096) return kirim(chatId, 'Utas terlalu panjang untuk satu pesan Telegram. Pendekkan beberapa bagian.');
     return kirim(chatId, teksUtas, { reply_markup: KONFIRMASI_MARKUP });
   }
+  const terisi = j.platforms.filter(p => draf[p]);
+  if (terisi.length && terisi.length < j.platforms.length) j.platforms = terisi; // misal draf hanya Facebook
   const kosong = j.platforms.filter(p => !draf[p]);
   if (kosong.length) return kirim(chatId, `Caption ${kosong.join(' dan ')} kosong di pesan yang dibalas.`);
   if (j.platforms.includes('threads') && draf.threads.length > 500) return kirim(chatId, 'Teks Threads melebihi 500 karakter. Pendekkan lalu kirim ulang dengan /tulis, atau jadwalkan "fb" saja.');
@@ -284,6 +303,9 @@ module.exports = async (req, res) => {
     const p = tg.bacaPerintah(msg && msg.text);
     const balasPilih = msg && msg.reply_to_message && String(msg.reply_to_message.text || '').startsWith('PILIH JADWAL');
     if (!p && balasPilih) { await perintahJadwal(chatId, msg.text, msg.reply_to_message); return selesai(); }
+    const balasKe = String((msg && msg.reply_to_message && msg.reply_to_message.text) || '');
+    if (!p && msg && msg.text && balasKe.startsWith('TULIS DRAF')) { await buatDrafManual(chatId, msg.text.slice(0, 5000)); return selesai(); }
+    if (!p && msg && msg.text && balasKe.startsWith('TULIS UTAS')) { await perintahUtas(chatId, msg.text.slice(0, 6000)); return selesai(); }
     if (!p) {
       if (msg && msg.text) await kirim(chatId, 'Ketik /bantuan untuk melihat cara memakai bot. Untuk menjadwalkan, tekan "📅 Jadwalkan" di bawah pesan DRAF.');
       return selesai();
@@ -293,8 +315,8 @@ module.exports = async (req, res) => {
     else if (p.cmd === 'video') await perintahVideo(chatId, p.args.slice(0, 500));
     else if (p.cmd === 'draf') await perintahDraf(chatId, p.args.slice(0, 1500));
     else if (p.cmd === 'tulis') {
-      if (!p.args) await kirim(chatId, 'Tulis teksnya setelah /tulis. Contoh: /tulis Selamat pagi teman-teman...');
-      else await kirim(chatId, 'DRAF MANUAL · tekan "📅 Jadwalkan" untuk menjadwalkan\n\n' + tg.PENANDA.facebook + '\n' + tg.bacaDraf(p.args).facebook + '\n\n' + tg.PENANDA.threads + '\n' + tg.bacaDraf(p.args).threads, TOMBOL_JADWAL);
+      if (!p.args) await mintaTeks(chatId, 'tulis');
+      else await buatDrafManual(chatId, p.args.slice(0, 5000));
     } else if (p.cmd === 'utas') await perintahUtas(chatId, p.args.slice(0, 6000));
     else if (p.cmd === 'jadwal') await perintahJadwal(chatId, p.args, msg.reply_to_message);
     else await kirim(chatId, 'Perintah tidak dikenal. Ketik /bantuan.');
