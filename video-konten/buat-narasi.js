@@ -22,7 +22,7 @@ const GAYA = 'Bacakan dalam bahasa Indonesia dengan suara pria dewasa, gaya pemb
 // [mulai, batas akhir] dalam detik — sesuai animasi video 22 detik.
 const NASKAH = [
   [0.4, 4.3, 'Kursi Wakil Presiden kini kosong. Bagaimana penggantinya dipilih?'],
-  [4.6, 8.3, 'Aturannya ada di U U D 1945, Pasal 8 ayat 2.'],
+  [4.6, 8.3, 'Aturannya di Pasal 8 ayat 2, U U D empat lima.'],
   [8.6, 15.3, 'Presiden mengusulkan dua calon. M P R memilih satu, paling lambat enam puluh hari.'],
   [15.6, 18.8, 'Kawal prosesnya dengan informasi resmi, bukan hoaks.'],
   [19.2, 21.6, 'Gibran For 2029.']
