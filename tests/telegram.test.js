@@ -96,3 +96,15 @@ test('telegram: utas dipecah per baris kosong, diberi nomor, dan terbaca ulang u
   assert.equal(k.drafId, 5);
   assert.deepEqual(tg.bacaDraf(tg.pesanPilihJadwal(draf, 5)).utas, utas);
 });
+
+test('telegram: foto ikut terbawa dari draf sampai konfirmasi', () => {
+  const draf = { facebook: 'FB', threads: 'TH', foto: 'https://cdn.zernio.com/x.jpg' };
+  const d = tg.bacaDraf(tg.pesanDrafFoto(draf));
+  assert.deepEqual(d, draf);
+  assert.equal(tg.bacaDraf(tg.pesanMintaFoto({ facebook: 'FB', threads: 'TH' }, 7)).facebook, 'FB');
+  const k = tg.bacaKonfirmasi(tg.pesanKonfirmasi({ tanggal: '2026-12-02', jam: '19:00', platforms: ['facebook'] }, d, 7));
+  assert.equal(k.draf.foto, 'https://cdn.zernio.com/x.jpg');
+  const u = tg.bacaDraf(tg.pesanDrafFoto({ facebook: '', threads: '1/2 a', utas: ['1/2 a', '2/2 b'], foto: 'https://cdn.zernio.com/y.jpg' }));
+  assert.deepEqual(u.utas, ['1/2 a', '2/2 b']);
+  assert.equal(u.foto, 'https://cdn.zernio.com/y.jpg');
+});
