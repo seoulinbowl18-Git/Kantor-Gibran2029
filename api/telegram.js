@@ -1,7 +1,7 @@
 'use strict';
 // Webhook bot Telegram untuk Koordinator: /draf, /tulis, /jadwal (balas draf), lalu tombol konfirmasi cek fakta.
 const { safeEqual, configProblem } = require('./_lib');
-const { env, fetchJson, gemini, zernio, idLaporan, akunZernio, daftarAkun } = require('../lib/util');
+const { env, fetchJson, gemini, zernio, idLaporan, akunZernio, daftarAkun, unggahZernio } = require('../lib/util');
 const { buatPermintaan, teksGemini, rapikanLaporan, buatPermintaanVersi, bacaVersi, buatPermintaanVideo, rapikanVideo } = require('../lib/marketing');
 const { siapkanPost, hasilZernio, ringkasJadwal } = require('../lib/jadwal');
 const tg = require('../lib/telegram');
@@ -9,7 +9,7 @@ const tg = require('../lib/telegram');
 const api = (method, body) => fetchJson(`https://api.telegram.org/bot${env('TELEGRAM_BOT_TOKEN')}/${method}`, {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
 }, 15000);
-const TOMBOL_JADWAL = { reply_markup: { inline_keyboard: [[{ text: '📅 Jadwalkan', callback_data: 'jadwal' }]] } };
+const TOMBOL_JADWAL = { reply_markup: { inline_keyboard: [[{ text: '📅 Jadwalkan', callback_data: 'jadwal' }, { text: '🖼 Tambah foto', callback_data: 'foto' }]] } };
 
 // Status tombol di pesan DRAF: siap -> menunggu (📅 ditekan) -> terjadwal (terkunci).
 const MARKUP_DRAF = {
@@ -83,6 +83,47 @@ async function perintahUtas(chatId, args) {
   if (galat) return kirim(chatId, galat);
   const teks = tg.pesanDrafUtas(utas);
   if (teks.length > 4096) return kirim(chatId, 'Utas terlalu panjang untuk satu pesan Telegram (maks. ±4000 karakter total). Pendekkan beberapa bagian.');
+  return kirim(chatId, teks, TOMBOL_JADWAL);
+}
+
+// Foto dari Telegram -> unduh -> unggah ke Zernio -> URL publik untuk dilampirkan ke postingan.
+async function unggahFotoTelegram(foto) {
+  const f = await api('getFile', { file_id: foto.file_id });
+  const path = f.ok && f.data && f.data.result && f.data.result.file_path;
+  if (!path) return { ok: false, pesan: 'Foto tidak bisa diambil dari Telegram.' };
+  if ((f.data.result.file_size || 0) > 8 * 1024 * 1024) return { ok: false, pesan: 'Foto terlalu besar (maks. 8 MB).' };
+  let res;
+  try { res = await fetch(`https://api.telegram.org/file/bot${env('TELEGRAM_BOT_TOKEN')}/${path}`, { signal: AbortSignal.timeout(20000) }); }
+  catch { return { ok: false, pesan: 'Unduh foto dari Telegram gagal.' }; }
+  if (!res.ok) return { ok: false, pesan: `Unduh foto dari Telegram gagal (HTTP ${res.status}).` };
+  const buf = Buffer.from(await res.arrayBuffer());
+  return unggahZernio(buf, 'image/jpeg', `relawan-tg-${idLaporan().toLowerCase()}.jpg`);
+}
+
+// Foto dikirim: sebagai balasan "KIRIM FOTO", atau dengan caption /tulis atau /utas.
+async function terimaFoto(chatId, msg) {
+  if (!env('ZERNIO_API_KEY')) return kirim(chatId, 'ZERNIO_API_KEY belum diisi di Vercel.');
+  const balasKe = String((msg.reply_to_message && msg.reply_to_message.text) || '');
+  const cap = tg.bacaPerintah(msg.caption || '');
+  let draf;
+  if (balasKe.startsWith('KIRIM FOTO')) draf = tg.bacaDraf(balasKe);
+  else if (cap && cap.cmd === 'utas' && cap.args) {
+    const utas = tg.pecahUtas(cap.args);
+    const galat = cekUtas(utas);
+    if (galat) return kirim(chatId, galat);
+    draf = { facebook: '', threads: utas[0], utas };
+  } else if (cap && cap.cmd === 'tulis' && cap.args) {
+    const isi = cap.args.trim();
+    draf = isi.length > 500 ? { facebook: isi, threads: '' } : { facebook: isi, threads: isi };
+  } else {
+    return kirim(chatId, 'Untuk melampirkan foto: tekan "🖼 Tambah foto" di bawah pesan DRAF lalu balas dengan foto, atau kirim foto dengan caption /tulis <teks> atau /utas <teks>.');
+  }
+  await kirim(chatId, '⏳ Mengunggah foto...');
+  const r = await unggahFotoTelegram(msg.photo[msg.photo.length - 1]);
+  if (!r.ok) { console.error('[telegram] foto: ' + r.pesan); return kirim(chatId, '❌ ' + r.pesan); }
+  draf.foto = r.url;
+  const teks = tg.pesanDrafFoto(draf);
+  if (teks.length > 4096) return kirim(chatId, 'Draf terlalu panjang untuk satu pesan Telegram. Pendekkan teksnya.');
   return kirim(chatId, teks, TOMBOL_JADWAL);
 }
 
@@ -198,7 +239,7 @@ async function lanjutAkun(q) {
     const t = target.find(x => x.id === a.id);
     const isi = t ? versi[t.key] : draf[a.platform];
     if (!isi) { await kirim(chatId, `⚠️ Versi untuk ${tg.NAMA[a.platform]} · ${a.nama} gagal dibuat. Coba lagi dari 📅, atau jadwalkan akun itu dengan /tulis.`); continue; }
-    const d = { facebook: a.platform === 'facebook' ? isi : '', threads: a.platform === 'threads' ? isi : '' };
+    const d = { facebook: a.platform === 'facebook' ? isi : '', threads: a.platform === 'threads' ? isi : '', ...(draf.foto ? { foto: draf.foto } : {}) };
     const pesan = tg.pesanKonfirmasi({ tanggal: w[1], jam: w[2], platforms: [a.platform] }, d, drafId, a);
     await kirim(chatId, pesan.slice(0, 4096), { reply_markup: KONFIRMASI_MARKUP });
     terkirim++;
@@ -223,6 +264,11 @@ async function tombol(q) {
     await ubahTombolDraf(chatId, msgId, MARKUP_DRAF.menunggu);
     // force_reply membuka mode balas otomatis, jadi Koordinator cukup mengetik waktunya.
     return kirim(chatId, tg.pesanPilihJadwal(draf, msgId), { reply_markup: { force_reply: true, input_field_placeholder: 'besok 19:00' } });
+  }
+  if (q.data === 'foto') {
+    await api('answerCallbackQuery', { callback_query_id: q.id });
+    const draf = tg.bacaDraf(q.message.text);
+    return kirim(chatId, tg.pesanMintaFoto(draf, msgId).slice(0, 4096), { reply_markup: { force_reply: true, input_field_placeholder: 'Lampirkan foto...' } });
   }
   if (q.data === 'buka') {
     await api('answerCallbackQuery', { callback_query_id: q.id, text: 'Tombol Jadwalkan dibuka lagi.' });
@@ -251,7 +297,7 @@ async function tombol(q) {
   const post = {
     hari: 1, tanggal: k.tanggal, jam: k.jam, platforms: k.platforms,
     captionFacebook: k.draf.facebook.slice(0, 5000), captionThreads: k.draf.threads.slice(0, 500),
-    utas: k.draf.utas && k.draf.utas.length ? k.draf.utas.map(t => t.slice(0, 500)) : [], mediaUrl: ''
+    utas: k.draf.utas && k.draf.utas.length ? k.draf.utas.map(t => t.slice(0, 500)) : [], mediaUrl: k.draf.foto || ''
   };
   // Konfirmasi per akun membawa ID akunnya sendiri; konfirmasi biasa memakai akun pertama per platform.
   const { akun, pesan } = k.akun ? { akun: { [k.akun.platform]: k.akun.id }, pesan: '' } : await akunZernio(k.platforms);
@@ -300,6 +346,7 @@ module.exports = async (req, res) => {
     }
     if (q) { await tombol(q); return selesai(); }
 
+    if (msg && Array.isArray(msg.photo) && msg.photo.length) { await terimaFoto(chatId, msg); return selesai(); }
     const p = tg.bacaPerintah(msg && msg.text);
     const balasPilih = msg && msg.reply_to_message && String(msg.reply_to_message.text || '').startsWith('PILIH JADWAL');
     if (!p && balasPilih) { await perintahJadwal(chatId, msg.text, msg.reply_to_message); return selesai(); }
