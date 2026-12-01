@@ -21,11 +21,11 @@ const VOICE = process.env.TTS_VOICE || 'Charon'; // suara pria, informatif
 const GAYA = 'Bacakan dalam bahasa Indonesia dengan suara pria dewasa, gaya pembaca berita televisi: tegas, jelas, profesional, intonasi natural, tempo sedang-cepat. Teks: ';
 // [mulai, batas akhir] dalam detik — sesuai animasi video 22 detik.
 const NASKAH = [
-  [0.4, 4.3, 'Kursi Wakil Presiden kini kosong. Lalu, bagaimana penggantinya dipilih?'],
-  [4.6, 8.3, 'Aturannya jelas, tertuang dalam Undang-Undang Dasar 1945, Pasal 8 ayat 2.'],
-  [8.6, 15.3, 'Presiden mengusulkan dua calon. MPR bersidang paling lambat enam puluh hari, lalu memilih satu di antaranya, untuk menjabat hingga 2029.'],
+  [0.4, 4.3, 'Kursi Wakil Presiden kini kosong. Bagaimana penggantinya dipilih?'],
+  [4.6, 8.3, 'Aturannya ada di U U D 1945, Pasal 8 ayat 2.'],
+  [8.6, 15.3, 'Presiden mengusulkan dua calon. M P R memilih satu, paling lambat enam puluh hari.'],
   [15.6, 18.8, 'Kawal prosesnya dengan informasi resmi, bukan hoaks.'],
-  [19.2, 21.6, 'Gibran For 2029. Halaman pendukung relawan.']
+  [19.2, 21.6, 'Gibran For 2029.']
 ];
 
 async function tts(teks) {
@@ -63,8 +63,10 @@ const dur = f => Number(execFileSync('ffprobe', ['-v', 'error', '-show_entries',
       '-ar', '44100', wav]);
     // Kalau lebih panjang dari slotnya, percepat sedikit (maks 1,25x) agar pas dengan video.
     const slot = akhir - mulai, d = dur(wav);
-    const tempo = Math.min(1.25, Math.max(1, d / slot));
-    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', wav, '-af', `atempo=${tempo.toFixed(3)}`, fit]);
+    const tempo = Math.min(1.2, Math.max(1, d / slot));
+    const batas = (i + 1 < NASKAH.length ? NASKAH[i + 1][0] - 0.1 : DUR - 0.1) - mulai;
+    execFileSync('ffmpeg', ['-v', 'error', '-y', '-i', wav, '-af', `atempo=${tempo.toFixed(3)},atrim=0:${batas.toFixed(2)},afade=t=out:st=${Math.max(0, batas - 0.15).toFixed(2)}:d=0.15`, fit]);
+    if (d / tempo > batas) console.log(`  PERINGATAN: kalimat ${i + 1} terpotong ${(d / tempo - batas).toFixed(2)} dtk`);
     console.log(`  durasi ${d.toFixed(2)} dtk, slot ${slot.toFixed(2)} dtk, tempo x${tempo.toFixed(2)}`);
     klip.push({ file: fit, mulai });
   }
