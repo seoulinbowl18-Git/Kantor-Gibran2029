@@ -43,7 +43,30 @@ async function perintahDraf(chatId, args) {
   await kirim(chatId, ringkas.filter(x => x !== undefined).join('\n'));
   for (const [i, post] of balasan.sosmed.posts.entries()) {
     await kirim(chatId, tg.pesanDraf(post, id, tg.tanggalWib(i + 1)), TOMBOL_JADWAL);
+    const utas = (post.utas_threads || []).filter(Boolean);
+    if (utas.length >= 2 && !cekUtas(utas)) {
+      await kirim(chatId, tg.pesanDrafUtas(utas, `DRAF UTAS Hari ${post.hari} (#${id}) · ${utas.length} bagian · tekan "📅 Jadwalkan" (hanya Threads)`), TOMBOL_JADWAL);
+    }
   }
+}
+
+// Aturan utas Threads: 2-10 bagian, tiap bagian maks. 500 karakter.
+function cekUtas(utas) {
+  if (utas.length < 2) return 'Utas minimal 2 bagian. Pisahkan tiap bagian dengan baris kosong.';
+  if (utas.length > 10) return `Utas maksimal 10 bagian (sekarang ${utas.length}).`;
+  const panjang = utas.map((t, i) => [i + 1, t.length]).filter(([, n]) => n > 500);
+  if (panjang.length) return 'Bagian ini melebihi 500 karakter: ' + panjang.map(([i, n]) => `${i} (${n})`).join(', ') + '. Pendekkan lalu kirim ulang.';
+  return '';
+}
+
+async function perintahUtas(chatId, args) {
+  if (!args) return kirim(chatId, 'Tulis utasnya setelah /utas. Pisahkan tiap bagian dengan baris kosong, contoh:\n\n/utas Bagian pertama...\n\nBagian kedua...\n\nBagian ketiga...');
+  const utas = tg.pecahUtas(args);
+  const galat = cekUtas(utas);
+  if (galat) return kirim(chatId, galat);
+  const teks = tg.pesanDrafUtas(utas);
+  if (teks.length > 4096) return kirim(chatId, 'Utas terlalu panjang untuk satu pesan Telegram (maks. ±4000 karakter total). Pendekkan beberapa bagian.');
+  return kirim(chatId, teks, TOMBOL_JADWAL);
 }
 
 async function perintahJadwal(chatId, args, reply) {
@@ -51,6 +74,15 @@ async function perintahJadwal(chatId, args, reply) {
   const j = tg.bacaJadwal(args);
   if (j.galat) return kirim(chatId, `${j.galat}\nContoh: besok 19:00 · hari ini 20:30 · 2026-12-05 08:00 · besok 19:00 fb`);
   const draf = tg.bacaDraf(reply.text);
+  if (draf.utas && draf.utas.length) {
+    // Utas hanya untuk Threads, ke akun Threads pertama (pilih akun belum berlaku untuk utas).
+    const galat = cekUtas(draf.utas);
+    if (galat) return kirim(chatId, galat);
+    const idUtas = tg.bacaDrafId(reply.text) || (/^DRAF/.test(reply.text) ? reply.message_id : 0);
+    const teksUtas = tg.pesanKonfirmasi({ ...j, platforms: ['threads'] }, draf, idUtas);
+    if (teksUtas.length > 4096) return kirim(chatId, 'Utas terlalu panjang untuk satu pesan Telegram. Pendekkan beberapa bagian.');
+    return kirim(chatId, teksUtas, { reply_markup: KONFIRMASI_MARKUP });
+  }
   const kosong = j.platforms.filter(p => !draf[p]);
   if (kosong.length) return kirim(chatId, `Caption ${kosong.join(' dan ')} kosong di pesan yang dibalas.`);
   if (j.platforms.includes('threads') && draf.threads.length > 500) return kirim(chatId, 'Teks Threads melebihi 500 karakter. Pendekkan lalu kirim ulang dengan /tulis, atau jadwalkan "fb" saja.');
@@ -199,7 +231,8 @@ async function tombol(q) {
   const id = idLaporan();
   const post = {
     hari: 1, tanggal: k.tanggal, jam: k.jam, platforms: k.platforms,
-    captionFacebook: k.draf.facebook.slice(0, 5000), captionThreads: k.draf.threads.slice(0, 500), utas: [], mediaUrl: ''
+    captionFacebook: k.draf.facebook.slice(0, 5000), captionThreads: k.draf.threads.slice(0, 500),
+    utas: k.draf.utas && k.draf.utas.length ? k.draf.utas.map(t => t.slice(0, 500)) : [], mediaUrl: ''
   };
   // Konfirmasi per akun membawa ID akunnya sendiri; konfirmasi biasa memakai akun pertama per platform.
   const { akun, pesan } = k.akun ? { akun: { [k.akun.platform]: k.akun.id }, pesan: '' } : await akunZernio(k.platforms);
@@ -262,7 +295,8 @@ module.exports = async (req, res) => {
     else if (p.cmd === 'tulis') {
       if (!p.args) await kirim(chatId, 'Tulis teksnya setelah /tulis. Contoh: /tulis Selamat pagi teman-teman...');
       else await kirim(chatId, 'DRAF MANUAL · tekan "📅 Jadwalkan" untuk menjadwalkan\n\n' + tg.PENANDA.facebook + '\n' + tg.bacaDraf(p.args).facebook + '\n\n' + tg.PENANDA.threads + '\n' + tg.bacaDraf(p.args).threads, TOMBOL_JADWAL);
-    } else if (p.cmd === 'jadwal') await perintahJadwal(chatId, p.args, msg.reply_to_message);
+    } else if (p.cmd === 'utas') await perintahUtas(chatId, p.args.slice(0, 6000));
+    else if (p.cmd === 'jadwal') await perintahJadwal(chatId, p.args, msg.reply_to_message);
     else await kirim(chatId, 'Perintah tidak dikenal. Ketik /bantuan.');
   } catch (err) {
     console.error('[telegram]', err);

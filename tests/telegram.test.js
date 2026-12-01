@@ -83,3 +83,16 @@ test('telegram: pilihan akun tersimpan di tombol dan akun ikut di konfirmasi', (
   assert.equal(k.draf.facebook, 'Versi Solo');
   assert.equal(k.drafId, 9);
 });
+
+test('telegram: utas dipecah per baris kosong, diberi nomor, dan terbaca ulang utuh', () => {
+  const utas = tg.pecahUtas('Bagian satu.\n\nBagian dua\nmasih dua.\n\n  \nBagian tiga.');
+  assert.deepEqual(utas, ['1/3 Bagian satu.', '2/3 Bagian dua\nmasih dua.', '3/3 Bagian tiga.']);
+  assert.deepEqual(tg.pecahUtas('1/2 a\n\n2/2 b'), ['1/2 a', '2/2 b']);
+  const draf = tg.bacaDraf(tg.pesanDrafUtas(utas));
+  assert.deepEqual(draf.utas, utas);
+  const k = tg.bacaKonfirmasi(tg.pesanKonfirmasi({ tanggal: '2026-12-02', jam: '19:00', platforms: ['threads'] }, draf, 5));
+  assert.deepEqual(k.platforms, ['threads']);
+  assert.deepEqual(k.draf.utas, utas);
+  assert.equal(k.drafId, 5);
+  assert.deepEqual(tg.bacaDraf(tg.pesanPilihJadwal(draf, 5)).utas, utas);
+});
